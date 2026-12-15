@@ -265,6 +265,13 @@
             <span class="hint" style="display: block; margin-top: 8px;">配置企业微信群机器人的 Webhook 地址。可以为机器人选择接收的通知类型（客服、询盘或全部）。如果不需要微信通知，请保留列表为空。</span>
           </div>
 
+          <div class="form-group">
+            <label>微信通知自动登录（免密码）</label>
+            <p class="hint" style="margin: 4px 0 8px;">企业微信通知里的链接会自动登录对应后台页面（客服回复 / 询盘查看），无需输入账号密码。链接有效期 180 天。</p>
+            <button type="button" class="btn btn-sm btn-danger" @click="rotateQuickLogin">作废所有已发送的自动登录链接</button>
+            <span v-if="rotateMsg" class="hint" style="display: block; margin-top: 6px;">{{ rotateMsg }}</span>
+          </div>
+
           <div class="form-actions">
             <button type="submit" class="btn btn-primary" :disabled="saving">
               {{ saving ? '保存中...' : '保存设置' }}
@@ -690,6 +697,17 @@ const saveSettings = async () => {
     alert('设置已保存！')
   } catch (e) { alert('保存失败') }
   finally { saving.value = false }
+}
+
+// ── Auto-login links (WeCom notifications) ──
+const rotateMsg = ref('')
+const rotateQuickLogin = async () => {
+  if (!confirm('确认作废所有已发送的自动登录链接？之后新发送的通知链接仍可正常使用。')) return
+  rotateMsg.value = ''
+  try {
+    const res = await fetch('/api/chat/admin/quick-login/rotate', { method: 'POST', headers: headers() })
+    rotateMsg.value = res.ok ? '✔ 已作废旧链接（新通知链接不受影响）' : `操作失败（${res.status}）`
+  } catch (e) { rotateMsg.value = '操作失败，请检查网络' }
 }
 
 // ── Auto-Replies CRUD ──

@@ -3,6 +3,7 @@ import { getAll, getOne, run } from '../db.js'
 import { authMiddleware } from '../middleware/auth.js'
 import { sendInquiryNotification } from '../emailService.js'
 import { sendWeChatNotification } from '../utils/wechatWebhook.js'
+import { issueQuickLoginToken } from '../services/quickLogin.js'
 
 const router = Router()
 
@@ -27,7 +28,8 @@ router.post('/', async (req, res) => {
 
     // Send WeChat Webhook notification
     try {
-      const markdownContent = `📋 **新网站询盘通知**\n\n有新客户在官网上提交了询盘：\n- **客户姓名:** \`${name}\`\n- **电子邮箱:** \`${email}\`\n- **联络电话:** \`${phone || '无'}\`\n- **公司名称:** \`${company || '无'}\`\n- **国家/地区:** \`${country || '未知'}\`\n${productNameStr ? `- **意向产品:** \`${productNameStr}\`\n` : ''}- **留言内容:** ${message || '无'}\n\n[👉 点击进入后台查看询盘](https://www.sunseasteel.com/admin/inquiries)`
+      const inquiryLink = `https://www.sunseasteel.com/admin/inquiries?k=${encodeURIComponent(issueQuickLoginToken())}`
+      const markdownContent = `📋 **新网站询盘通知**\n\n有新客户在官网上提交了询盘：\n- **客户姓名:** \`${name}\`\n- **电子邮箱:** \`${email}\`\n- **联络电话:** \`${phone || '无'}\`\n- **公司名称:** \`${company || '无'}\`\n- **国家/地区:** \`${country || '未知'}\`\n${productNameStr ? `- **意向产品:** \`${productNameStr}\`\n` : ''}- **留言内容:** ${message || '无'}\n\n[👉 点击进入后台查看询盘](${inquiryLink})`
       sendWeChatNotification('inquiry', markdownContent)
     } catch (webhookErr) {
       console.error('Failed to send WeChat notification:', webhookErr)

@@ -1,7 +1,8 @@
 import express from 'express'
 import { run, getAll, getOne } from '../db.js'
-import { authMiddleware } from '../middleware/auth.js'
+import { authMiddleware, generateToken } from '../middleware/auth.js'
 import { sendWeChatNotification } from '../utils/wechatWebhook.js'
+import { issueQuickLoginToken, checkQuickLoginToken, rotateQuickLoginVersion } from '../services/quickLogin.js'
 import { getVisibleCategoryIds } from '../services/catalogVisibility.js'
 import { createGeoIpService, getClientIp } from '../services/geoip.js'
 import { visitorListSql } from '../services/chatVisitorMetadata.js'
@@ -22,7 +23,11 @@ function processNotification(visitor_id, clientIp, content, resolvedCountry = nu
     const shouldNotify = true
     if (shouldNotify) {
       const locationStr = cachedCountry || '未知'
-      const markdownContent = `💬 **新客服会话通知**\n\n有新访客在官网上发起咨询：\n- **访客ID:** \`${visitor_id}\`\n- **IP地址:** \`${cleanIp}\` (${locationStr})\n- **咨询内容:** ${content}\n\n[👉 点击进入后台回复](https://www.sunseasteel.com/admin/mobile-chat?visitor_id=${visitor_id})`
+      // Auto-login link: `k` is exchanged for an admin session on open, so the
+      // WeCom notification goes straight to the reply page without a password.
+      const quickToken = issueQuickLoginToken()
+      const chatLink = `https://www.sunseasteel.com/admin/mobile-chat?visitor_id=${encodeURIComponent(visitor_id)}&k=${encodeURIComponent(quickToken)}`
+      const markdownContent = `💬 **新客服会话通知**\n\n有新访客在官网上发起咨询：\n- **访客ID:** \`${visitor_id}\`\n- **IP地址:** \`${cleanIp}\` (${locationStr})\n- **咨询内容:** ${content}\n\n[👉 点击进入后台回复](${chatLink})`
       
       try {
         sendWeChatNotification('chat', markdownContent)
@@ -52,8 +57,8 @@ function processNotification(visitor_id, clientIp, content, resolvedCountry = nu
                 <p style="color:#64748b;margin:0 0 8px;font-size:13px"><strong>发送时间(北京):</strong> ${new Date().toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false })}</p>
                 <p style="margin:0;line-height:1.6;font-size:15px;color:#1e293b"><strong>最新内容：</strong>${content}</p>
               </div>
-              <p style="margin-bottom:0">请登录网站后台【在线客服】版块，与该客户进行实时回复。</p>
-              <a href="https://www.sunseasteel.com/admin/mobile-chat?visitor_id=${visitor_id}" style="display:inline-block;margin-top:16px;padding:10px 20px;background:#2563eb;color:#fff;text-decoration:none;border-radius:6px;font-weight:600;font-size:14px">去后台回复 🚀</a>
+              <p style="margin-bottom:0">点击下方按钮直接进入【在线客服】与该客户实时回复（无需登录）：</p>
+              <a href="https://www.sunseasteel.com/admin/mobile-chat?visitor_id=${encodeURIComponent(visitor_id)}&k=${encodeURIComponent(quickToken)}" style="display:inline-block;margin-top:16px;padding:10px 20px;background:#2563eb;color:#fff;text-decoration:none;border-radius:6px;font-weight:600;font-size:14px">去后台回复 🚀</a>
               <div style="margin-top:20px;padding-top:16px;border-top:1px solid #e2e8f0;font-size:12px;color:#94a3b8">
                 此邮件由 SunSea Steel 系统自动发送 · ${new Date().toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })}
               </div>
@@ -157,6 +162,24 @@ function replaceButtonPlaceholders(buttons) {
   }
   return buttons
 }
+
+// ── Auto-login exchange (WeCom notification links) ──────────
+// Public: the signed `k` token from the notification is exchanged for a normal
+// admin session. Invalid/expired/revoked tokens get 401.
+router.post('/quick-login', (req, res) => {
+  try {
+    checkQuickLoginToken(req.body?.token)
+    const admin = getOne('SELECT id, username FROM users ORDER BY id ASC LIMIT 1') || { id: 0, username: 'wecom-quick-login' }
+    res.json({ token: generateToken(admin) })
+  } catch (e) {
+    res.status(401).json({ error: '链接已失效，请重新登录' })
+  }
+})
+
+// Admin: invalidate every auto-login link sent so far
+router.post('/admin/quick-login/rotate', authMiddleware, (req, res) => {
+  res.json({ version: rotateQuickLoginVersion() })
+})
 
 // ── Admin: Settings ──────────────────────────────────────────
 router.get('/admin/settings', authMiddleware, (req, res) => {

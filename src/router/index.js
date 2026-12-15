@@ -173,7 +173,7 @@ const router = createRouter({
   }
 })
 
-router.beforeEach((to, from, next) => {
+router.beforeEach(async (to, from, next) => {
   // Handle language from URL prefix
   const langParam = to.params.lang
   if (langParam && /^[a-z]{2}$/.test(langParam)) {
@@ -183,6 +183,24 @@ router.beforeEach((to, from, next) => {
 
   // Auth check for admin routes
   if (to.matched.some(record => record.meta.requiresAuth)) {
+    // Auto-login link from a WeCom notification: exchange the signed `k`
+    // token for an admin session, then continue to the same page without it.
+    if (to.query.k) {
+      try {
+        const res = await fetch('/api/chat/quick-login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token: to.query.k })
+        })
+        if (res.ok) {
+          const data = await res.json()
+          localStorage.setItem('token', data.token)
+          const query = { ...to.query }
+          delete query.k
+          return next({ path: to.path, query, replace: true })
+        }
+      } catch (e) { /* exchange failed → normal login flow below */ }
+    }
     const token = localStorage.getItem('token')
     if (!token) {
       if (to.fullPath && to.fullPath !== '/admin' && to.fullPath !== '/admin/' && to.fullPath !== '/admin/dashboard') {

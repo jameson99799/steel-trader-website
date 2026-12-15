@@ -4,7 +4,9 @@ import { getJwtSecrets } from '../config/secrets.js'
 const { jwtSecret: JWT_SECRET, crmSecret: CRM_SECRET } = getJwtSecrets()
 
 export const generateToken = (user) => {
-  return jwt.sign({ id: user.id, username: user.username }, JWT_SECRET, { expiresIn: '7d' })
+  // Long-lived admin session (1 year): the WeCom notification link logs the
+  // device in once and it stays logged in. Revoke by changing JWT_SECRET.
+  return jwt.sign({ id: user.id, username: user.username }, JWT_SECRET, { expiresIn: '365d' })
 }
 
 export const authMiddleware = (req, res, next) => {
