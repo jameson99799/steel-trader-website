@@ -79,7 +79,12 @@
               <div class="section-label">{{ t('roofing3dRendering') }}</div>
               <div class="rendering-area">
                 <img v-if="profile.image_url" :src="profile.image_url" :alt="profile.model" class="rendering-img" />
-                <img v-else :src="getDefaultImage(profile)" :alt="profile.model" class="rendering-img" />
+                <RoofingSheet3D
+                  v-else
+                  :profile="profile"
+                  :poster-src="getDefaultImage(profile)"
+                  :alt="`${profile.model} ${formatType(profile.profile_type)} 3D sheet profile`"
+                />
               </div>
             </div>
 
@@ -189,6 +194,7 @@
 <script setup>
 import { ref, computed, onMounted, watch } from 'vue'
 import RoofingProfileGenerator from '../components/RoofingProfileGenerator.vue'
+import RoofingSheet3D from '../components/RoofingSheet3D.vue'
 import { useLang } from '../composables/useLang'
 import api from '../api'
 
