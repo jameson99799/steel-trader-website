@@ -8,7 +8,7 @@
       @click.self="$emit('close')"
     >
       <div class="ral-lightbox-card">
-        <button class="ral-lb-close" type="button" aria-label="Close" @click="$emit('close')">✕</button>
+        <button class="ral-lb-close" type="button" :aria-label="t('close')" @click="$emit('close')">✕</button>
         <!-- Color swatch: 80% of card height -->
         <div class="ral-lb-swatch" :style="{ background: color.hex }"></div>
         <!-- Info: only RAL code + localized name -->
@@ -23,7 +23,10 @@
 
 <script setup>
 import { computed, watch, onUnmounted } from 'vue'
+import { useLang } from '../composables/useLang'
 import { formatRalCode } from '../utils/ralColors'
+
+const { t } = useLang()
 
 const props = defineProps({
   // { code, name, hex } — shared by the RAL chart page, roofing profiles and picker

@@ -11,6 +11,15 @@ const store = createDailyPriceStore({ getAll, getOne, run })
 // by the translation prompt).
 const TRANSLATED_FIELDS = ['gi_product_name', 'gl_product_name', 'trade_terms', 'payment_term', 'price_validity']
 
+// Panel (product sheet) attributes collected by the AI translation scope
+// `daily_price` as `<panelKey>_<suffix>` — see collectDailyPriceTexts().
+const PANEL_TRANSLATED_FIELDS = {
+  productName: 'product_name',
+  spangle: 'spangle',
+  coating: 'coating',
+  coilWeight: 'coil_weight'
+}
+
 // Apply the AI/admin translations for this entry (translations table:
 // content_type='daily_price', content_id=<entry id>) as <field>_<lang> keys;
 // display falls back to the base (English) text when a translation is missing.
@@ -23,10 +32,12 @@ function applyEntryTranslation(entry, lang) {
       for (const field of TRANSLATED_FIELDS) {
         if (t[field]) entry[`${field}_${lang}`] = t[field]
       }
-      // Dynamic panels: `<panelKey>_product_name` (covers legacy gi_/gl_ too)
+      // Dynamic panels (GI / GL / CRC / PPGI / PPGL …): product name + text attrs
       for (const panel of entry.panels || []) {
-        const tn = t[`${panel.key}_product_name`]
-        if (tn) panel.productName = tn
+        for (const [prop, suffix] of Object.entries(PANEL_TRANSLATED_FIELDS)) {
+          const translated = t[`${panel.key}_${suffix}`]
+          if (translated) panel[prop] = translated
+        }
       }
     }
   } catch (e) { /* translations table may be unavailable — serve base text */ }

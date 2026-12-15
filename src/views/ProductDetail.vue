@@ -86,8 +86,8 @@
                 <label class="product-ral-label">{{ t('ralColorControl') }}</label>
                 <RalColorPicker
                   v-model="ralInput"
-                  placeholder="e.g. RAL 9016"
-                  :aria-label="localizedValue(product, 'name') + ' RAL color'"
+                  placeholder="RAL 9016"
+                  :aria-label="localizedValue(product, 'name') + ' ' + t('ralColorControl')"
                 />
                 <router-link :to="langPath('/news/ral-colors')" class="product-ral-link">
                   {{ t('ralColorChart') }}

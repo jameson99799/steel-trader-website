@@ -4,8 +4,8 @@
       class="ral-picker-input"
       type="text"
       :value="modelValue"
-      :placeholder="placeholder || 'e.g. RAL 9016'"
-      :aria-label="ariaLabel || 'RAL color code'"
+      :placeholder="placeholder || 'RAL 9016'"
+      :aria-label="inputAriaLabel"
       autocomplete="off"
       spellcheck="false"
       @input="onInput"
@@ -25,7 +25,7 @@
       @click="openLightbox"
     >
       <span v-if="display.hasInput" class="ral-picker-swatch-code">{{ display.label }}</span>
-      <span v-else class="ral-picker-swatch-hint">{{ t('colorSelectRal') || 'RAL Color' }}</span>
+      <span v-else class="ral-picker-swatch-hint">{{ t('colorSelectRal') }}</span>
     </button>
 
     <RalColorLightbox :color="lightboxColor" @close="lightboxColor = null" />
@@ -51,15 +51,17 @@ const { lang, t } = useLang()
 const { colors, load } = useRalColors()
 const lightboxColor = ref(null)
 
+const inputAriaLabel = computed(() => props.ariaLabel || t('ralColorControl'))
+
 const display = computed(() =>
   resolveRalDisplay(colors.value, props.modelValue, {
     fallbackHex: RAL_FALLBACK_HEX,
-    customName: t('colorCustom') || ''
+    customName: t('colorCustom')
   })
 )
 
 const swatchTitle = computed(() => {
-  if (!display.value.hasInput) return t('colorSelectRal') || 'Select RAL color'
+  if (!display.value.hasInput) return t('colorSelectRal')
   return display.value.name ? `${display.value.label} ${display.value.name}` : display.value.label
 })
 
@@ -72,7 +74,7 @@ function openLightbox() {
   if (!d.hasInput) return
   lightboxColor.value = {
     code: d.code,
-    name: d.name || (d.matched ? '' : (t('colorCustom') || 'Custom Color')),
+    name: d.name || (d.matched ? '' : t('colorCustom')),
     hex: d.hex || RAL_FALLBACK_HEX
   }
   emit('select', lightboxColor.value)

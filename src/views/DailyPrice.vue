@@ -26,7 +26,7 @@
               <strong>{{ t('ralColorControl') }}:</strong>
               <RalColorPicker
                 v-model="ralInputs[panel.key]"
-                :aria-label="panel.productName + ' RAL color'"
+                :aria-label="panel.productName + ' ' + t('ralColorControl')"
               />
             </li>
           </ul>

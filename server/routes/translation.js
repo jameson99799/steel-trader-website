@@ -767,7 +767,9 @@ const UI_TEXTS_EN = {
     "reviewsLoadMore": "Load more reviews",
     "reviewsLoading": "Loading…",
     "reviewsLoadError": "Reviews could not be loaded. Please try again.",
-    "reviewsRatingAria": "{rating} out of 5 stars"
+    "reviewsRatingAria": "{rating} out of 5 stars",
+    "close": "Close",
+    "productLoadError": "Sorry, we could not load this product. Please try again later or browse our full catalog."
 };
 
 const FUTURES_TEXTS_EN = {
@@ -894,20 +896,56 @@ function collectDailyPriceTexts() {
             itemName: `Daily Price Text (batch ${chunkIdx + 1}/${Math.ceil(entries.length / CHUNK_SIZE)})`
         })
     }
-    // Per published date: the quote sheet content buyers read
+    // Per published date: the quote sheet content buyers read.
+    // Modern entries store every product sheet in the `panels` JSON column
+    // (GI / GL / CRC / PPGI / PPGL …), so collect each panel's text fields
+    // as `<panelKey>_<field>` — the same keys server/routes/daily-price.js
+    // applies back on the public API (`<panelKey>_product_name`, etc.).
     try {
-        const posts = getAll('SELECT id, publish_date, gi_product_name, gl_product_name, trade_terms, payment_term, price_validity FROM daily_prices ORDER BY publish_date DESC')
-        const FIELDS = ['gi_product_name', 'gl_product_name', 'trade_terms', 'payment_term', 'price_validity']
+        let posts = []
+        try {
+            posts = getAll('SELECT id, publish_date, panels, gi_product_name, gl_product_name, trade_terms, payment_term, price_validity FROM daily_prices ORDER BY publish_date DESC')
+        } catch (e) {
+            posts = getAll('SELECT id, publish_date, gi_product_name, gl_product_name, trade_terms, payment_term, price_validity FROM daily_prices ORDER BY publish_date DESC')
+        }
+        const PANEL_FIELDS = [
+            ['productName', 'product_name'],
+            ['spangle', 'spangle'],
+            ['coating', 'coating'],
+            ['coilWeight', 'coil_weight']
+        ]
+        const FIELDS = ['trade_terms', 'payment_term', 'price_validity']
         for (const post of posts) {
-            for (const field of FIELDS) {
-                const text = String(post[field] ?? '').trim()
-                if (!text) continue
+            const seen = new Set()
+            const push = (field, text, label) => {
+                const val = String(text ?? '').trim()
+                if (!val || seen.has(field)) return
+                seen.add(field)
                 items.push({
                     type: 'daily_price', id: post.id, field,
-                    text,
-                    itemName: `Daily Price ${post.publish_date}: ${field}`
+                    text: val,
+                    itemName: `Daily Price ${post.publish_date}: ${label || field}`
                 })
             }
+
+            let panels = []
+            if (post.panels) {
+                try { panels = JSON.parse(post.panels) || [] } catch (e) { panels = [] }
+            }
+            if (Array.isArray(panels)) {
+                for (const panel of panels) {
+                    const key = String(panel?.key || '').trim()
+                    if (!key) continue
+                    for (const [prop, suffix] of PANEL_FIELDS) {
+                        push(`${key}_${suffix}`, panel[prop], `${key} ${prop}`)
+                    }
+                }
+            }
+
+            // Legacy gi_/gl_ columns (entries created before the panels JSON)
+            push('gi_product_name', post.gi_product_name, 'gi_product_name')
+            push('gl_product_name', post.gl_product_name, 'gl_product_name')
+            for (const field of FIELDS) push(field, post[field], field)
         }
     } catch (e) { /* table may not exist yet */ }
     return items

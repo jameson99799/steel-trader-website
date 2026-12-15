@@ -116,8 +116,8 @@
                 </div>
                 <div class="control-group" v-if="profile.current_surface === 'ppgi'">
                   <label class="ctrl-label">{{ t('ralColorControl') }}</label>
-                  <input type="text" v-model="profile.ral_input" class="ctrl-input" placeholder="e.g. RAL 9016" @input="updateProfileColor(profile)" />
-                  <div class="color-swatch-large" :style="{ backgroundColor: profile.current_color }" @click="openColorModal(profile)" title="Click to select RAL color">
+                  <input type="text" v-model="profile.ral_input" class="ctrl-input" placeholder="RAL 9016" @input="updateProfileColor(profile)" />
+                  <div class="color-swatch-large" :style="{ backgroundColor: profile.current_color }" @click="openColorModal(profile)" :title="t('colorSelectRal')">
                     <span class="swatch-text" :class="{'dark-text': isLightColor(profile.current_color)}">
                       {{ profile.current_color ? profile.ral_input : t('colorSelectRal') }}
                     </span>
