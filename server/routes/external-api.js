@@ -23,6 +23,10 @@ import {
 } from './languages.js'
 import { createTranslationJob } from './translation-jobs.js'
 import { PAGES } from './translation.js'
+import {
+    listManualTranslationItems,
+    saveManualTranslationItems
+} from '../services/manualTranslations.js'
 
 // ─── Product type detection from article context ─────────────────────────────
 const PRODUCT_TYPE_MAP = [
@@ -1008,6 +1012,47 @@ router.post('/translations', apiKeyMiddleware, (req, res) => {
     }
 })
 
+// ─── Manual translation read/write (no server AI involved) ──────────────────
+router.get('/translations/items', apiKeyMiddleware, (req, res) => {
+    try {
+        res.json(listManualTranslationItems({
+            query: req.query,
+            pages: PAGES,
+            getAll,
+            getOne,
+            getSeoCopyRows
+        }))
+    } catch (e) {
+        res.status(e.statusCode || 500).json({
+            error: e.message,
+            ...(e.code ? { code: e.code } : {}),
+            ...(e.details ? { details: e.details } : {})
+        })
+    }
+})
+
+const saveManualTranslationsHandler = (req, res) => {
+    try {
+        res.json(saveManualTranslationItems({
+            body: req.body,
+            pages: PAGES,
+            getAll,
+            getOne,
+            run,
+            getSeoCopyRows
+        }))
+    } catch (e) {
+        res.status(e.statusCode || 500).json({
+            error: e.message,
+            ...(e.code ? { code: e.code } : {}),
+            ...(e.details ? { details: e.details } : {})
+        })
+    }
+}
+
+router.put('/translations/items', apiKeyMiddleware, saveManualTranslationsHandler)
+router.post('/translations/items', apiKeyMiddleware, saveManualTranslationsHandler)
+
 router.get('/translations/:id', apiKeyMiddleware, (req, res) => {
     const job = getOne(
         `SELECT id, status, target_lang, pages, total_items, done_items, ok_items,
@@ -1030,7 +1075,7 @@ router.get('/docs', (req, res) => {
 
     res.json({
         info: 'SunSea Steel External API — Content Creation Guide for AI Systems',
-        version: '3.0',
+        version: '3.1',
         base_url: req.protocol + '://' + req.get('host') + '/api/external',
         auth: {
             method: 'Header: X-API-Key',
@@ -1330,7 +1375,80 @@ router.get('/docs', (req, res) => {
                         skipTranslated: 'optional boolean'
                     }
                 },
-                translation_status: { method: 'GET', path: '/api/external/translations/:id' }
+                translation_status: { method: 'GET', path: '/api/external/translations/:id' },
+                list_translation_items: {
+                    method: 'GET',
+                    path: '/api/external/translations/items',
+                    query_params: {
+                        type: 'translation scope or content type, e.g. news, products, ui_texts_static, daily_price, language_seo_copy',
+                        lang: 'optional target language code; include to return current translations',
+                        id: 'optional item id filter',
+                        missingOnly: '1 to return only fields without a translation',
+                        search: 'optional keyword filter',
+                        page: 'page number, default 1',
+                        limit: 'items per page, 1-200, default 50'
+                    }
+                },
+                save_translation_items: {
+                    method: 'PUT',
+                    path: '/api/external/translations/items',
+                    body: {
+                        lang: 'default target language code (optional when every item has lang)',
+                        translations: '[{ lang, type, id, field, translatedText }]',
+                        items: 'alternative grouped form: [{ type, id, fields: { field: translatedText } }]'
+                    },
+                    note: 'Writes manual translations directly to the database with is_manual=1. Does not call the server AI channel. Later AI jobs never overwrite manual rows.'
+                }
+            }
+        },
+
+        // ═══ Manual Translation API (no server AI) ═══
+        manual_translations: {
+            description: 'Read translatable source fields and write manual translations directly. This endpoint never calls the server AI translation worker. Writes are stored as is_manual=1 so later AI jobs will not overwrite them.',
+            endpoints: {
+                list_items: {
+                    method: 'GET',
+                    path: '/api/external/translations/items',
+                    query_params: {
+                        type: 'required; scope or content type such as news, product, ui_texts_static, daily_price, language_seo_copy',
+                        lang: 'optional target language code',
+                        id: 'optional item id',
+                        missingOnly: 'optional 1/true',
+                        search: 'optional keyword',
+                        page: 'optional, default 1',
+                        limit: 'optional, 1-200, default 50'
+                    }
+                },
+                save_items: {
+                    method: 'PUT',
+                    path: '/api/external/translations/items',
+                    aliases: ['POST /api/external/translations/items'],
+                    body: {
+                        lang: 'optional default target language code',
+                        translations: '[{ lang, type, id, field, translatedText }]',
+                        items: 'alternative grouped form: [{ type, id, fields: { field: translatedText } }]'
+                    },
+                    note: 'Bulk upsert manual translations. Max 500 fields per request. Supported scopes: /api/external/translations/scopes. Use the exact field names returned by GET /api/external/translations/items.'
+                }
+            },
+            examples: {
+                list_news: 'GET /api/external/translations/items?type=news&lang=es&missingOnly=1&limit=20',
+                save_single: {
+                    method: 'PUT',
+                    path: '/api/external/translations/items',
+                    body: {
+                        lang: 'es',
+                        translations: [{ type: 'news', id: 114, field: 'seo_title', translatedText: 'Tendencias del mercado de techos metálicos 2025 | SunSea Steel' }]
+                    }
+                },
+                save_grouped: {
+                    method: 'PUT',
+                    path: '/api/external/translations/items',
+                    body: {
+                        lang: 'es',
+                        items: [{ type: 'news', id: 114, fields: { seo_title: '...', seo_description: '...' } }]
+                    }
+                }
             }
         },
 
