@@ -6,7 +6,8 @@ import {
     PRODUCT_CATEGORY_SITEMAP_QUERY,
     NEWS_CATEGORY_SITEMAP_QUERY
 } from '../services/sitemapCategoryQueries.js'
-import { PRIMARY_CONTENT_LANGS, getLocalizedCoverage, getRouteIndexableLangs, indexableLangs } from '../services/indexingPolicy.js'
+import { PRIMARY_CONTENT_LANGS, getLocalizedCoverage, getRouteIndexableLangs, indexableLangs, isNewsLocalized, isProductLocalized, localizedLangsForItem } from '../services/indexingPolicy.js'
+import { loadTranslationsForLang, translateNews } from '../helpers/translate.js'
 
 const router = Router()
 
@@ -59,11 +60,11 @@ function hreflangLinks(path, activeLangs, seoSettings = {}) {
     ]).join('\n')
 }
 
-function buildUrlset(urls) {
+function buildUrlset(urls, { withNews = false } = {}) {
     return `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
         xmlns:xhtml="http://www.w3.org/1999/xhtml"
-        xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
+        xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"${withNews ? '\n        xmlns:news="http://www.google.com/schemas/sitemap-news/0.9"' : ''}>
 ${urls.join('\n')}
 </urlset>`
 }
@@ -76,15 +77,14 @@ function emptyUrlset() {
 </urlset>`
 }
 
-function urlEntry({ loc, lastmod, changefreq, priority, hreflang, imagesHTML = '' }) {
+function urlEntry({ loc, lastmod, changefreq, priority, hreflang, imagesHTML = '', extraXML = '' }) {
     const lastmodTag = lastmod ? `    <lastmod>${lastmod}</lastmod>\n` : ''
     return `  <url>
     <loc>${escapeXml(loc)}</loc>
 ${lastmodTag}    <changefreq>${changefreq}</changefreq>
     <priority>${priority}</priority>
 ${hreflang}
-${imagesHTML}
-  </url>`
+${imagesHTML}${extraXML ? extraXML + '\n' : ''}  </url>`
 }
 
 // Parse date from either "YYYY-MM-DD HH:MM:SS" or "YYYY-MM-DDTHH:..." ISO format
@@ -284,11 +284,11 @@ router.get('/products', (req, res) => {
 
         const visibility = visibleProductWhere('p', visibleCategories())
         // Primary: status=1 (active). Fallback: all products (handles non-standard status values)
-        let products = getAll(`SELECT p.id, p.slug, p.name_en, p.name, p.images, COALESCE(p.updated_at, p.created_at) as lastmod_date FROM products p WHERE p.status = 1${visibility.clause} ORDER BY p.id DESC`, visibility.params)
+        let products = getAll(`SELECT p.id, p.slug, p.name_en, p.name, p.description, p.images, COALESCE(p.updated_at, p.created_at) as lastmod_date FROM products p WHERE p.status = 1${visibility.clause} ORDER BY p.id DESC`, visibility.params)
         if (!products || products.length === 0) {
             // Fallback for non-standard status values — but NEVER leak offline
             // (status = 0) or hidden products into the sitemap.
-            products = getAll(`SELECT p.id, p.slug, p.name_en, p.name, p.images, COALESCE(p.updated_at, p.created_at) as lastmod_date FROM products p WHERE p.status != 0${visibility.clause} ORDER BY p.id DESC`, visibility.params)
+            products = getAll(`SELECT p.id, p.slug, p.name_en, p.name, p.description, p.images, COALESCE(p.updated_at, p.created_at) as lastmod_date FROM products p WHERE p.status != 0${visibility.clause} ORDER BY p.id DESC`, visibility.params)
             if (products && products.length > 0) {
                 console.log(`[sitemap] WARN: No products with status=1 found; using ${products.length} products with status != 0 as fallback`)
             }
@@ -309,7 +309,10 @@ router.get('/products', (req, res) => {
             const prodPath = `/products/${prodSlug}`
             const lastmod = toDateStr(p.lastmod_date, fallbackDate)
             const localized = coverage.get(`product:${p.id}`) || null
-            const langs = indexableLangs(readyLangs, localized)
+            // zh is only emitted when the product really has Chinese content
+            // (mirrors the SSR forceNoindex check for English-only products).
+            const allowed = localizedLangsForItem(readyLangs, localized, isProductLocalized(p, 'zh'))
+            const langs = readyLangs.filter(l => allowed.has(l.code))
 
             for (const l of langs) {
                 let imagesHTML = ''
@@ -347,7 +350,15 @@ router.get('/news', (req, res) => {
         const fallbackDate = '2024-03-01'
         const activeLangs = getActiveLangs()
         const readyLangs = activeLangs.filter(l => l.seo_index_ready || PRIMARY_CONTENT_LANGS.includes(l.code))
-        const news = getAll(`SELECT slug, id, title_en, title, cover_image, COALESCE(updated_at, created_at) as lastmod_date FROM news WHERE status = 1 ORDER BY id DESC`)
+        const news = getAll(`SELECT slug, id, title_en, title, content, cover_image, created_at, COALESCE(updated_at, created_at) as lastmod_date FROM news WHERE status = 1 ORDER BY id DESC`)
+
+        // zh translations live in the `translations` table (injected as title_zh /
+        // content_zh by translateNews) — the news table has no *_zh columns.
+        let zhMap = null
+        try {
+            zhMap = loadTranslationsForLang('zh')
+            if (zhMap) news.forEach(n => translateNews(n, zhMap, 'zh'))
+        } catch (e) { zhMap = null }
 
         // For non-English/non-Chinese languages only include the variant when a
         // *fully localizing* translation exists (title AND content). Mirrors the
@@ -356,19 +367,37 @@ router.get('/news', (req, res) => {
 
         const seoSettings = getSeoSettings()
         const urls = []
+        const nowMs = Date.now()
+        const NEWS_WINDOW_MS = 2 * 24 * 60 * 60 * 1000
         for (const n of news) {
             const slug = n.slug || n.id
             const newsPath = `/news/${slug}`
             const lastmod = toDateStr(n.lastmod_date, fallbackDate)
+            // Google News extension is only valid for articles published in the
+            // last 48 hours; older entries stay as plain sitemap URLs.
+            let newsPubDate = ''
+            if (n.created_at) {
+                const t = new Date(String(n.created_at).replace(' ', 'T')).getTime()
+                if (!Number.isNaN(t) && nowMs - t <= NEWS_WINDOW_MS && t - nowMs < 24 * 60 * 60 * 1000) {
+                    newsPubDate = new Date(t).toISOString()
+                }
+            }
             const localized = coverage.get(`news:${n.id}`) || null
-            const langs = indexableLangs(readyLangs, localized)
+            // zh is only emitted when the article really has Chinese content
+            // (English-only articles must not be listed as /zh duplicates).
+            const allowed = localizedLangsForItem(readyLangs, localized, isNewsLocalized(n, 'zh'))
+            const langs = readyLangs.filter(l => allowed.has(l.code))
 
             for (const l of langs) {
                 let imagesHTML = ''
+                const titleStr = n[`title_${l.code}`] || n.title_en || n.title || 'news article'
                 if (n.cover_image) {
-                    const titleStr = n[`title_${l.code}`] || n.title_en || n.title || 'news article'
                     const imgUrl = String(n.cover_image).startsWith('http') ? n.cover_image : BASE_URL + n.cover_image
                     imagesHTML = `    <image:image>\n      <image:loc>${escapeXml(imgUrl)}</image:loc>\n      <image:title>${escapeXml(titleStr)}</image:title>\n    </image:image>\n`
+                }
+                let extraXML = ''
+                if (newsPubDate) {
+                    extraXML = `    <news:news>\n      <news:publication>\n        <news:name>${escapeXml(seoSettings.site_name || 'SUNSEA STEEL')}</news:name>\n        <news:language>${escapeXml(l.code)}</news:language>\n      </news:publication>\n      <news:publication_date>${newsPubDate}</news:publication_date>\n      <news:title>${escapeXml(titleStr)}</news:title>\n    </news:news>`
                 }
 
                 urls.push(urlEntry({
@@ -377,12 +406,13 @@ router.get('/news', (req, res) => {
                     changefreq: 'monthly',
                     priority: '0.6',
                     hreflang: hreflangLinks(newsPath, langs, seoSettings),
-                    imagesHTML
+                    imagesHTML,
+                    extraXML
                 }))
             }
         }
 
-        res.send(buildUrlset(urls))
+        res.send(buildUrlset(urls, { withNews: true }))
     } catch (e) {
         console.error('News sitemap error:', e)
         res.status(500).send('Internal Server Error')

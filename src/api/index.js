@@ -308,6 +308,9 @@ export const api = {
   getSeoSettings: () => cachedGet('/seo'),
   updateSeoSettings: (data) => request('/seo', { method: 'PUT', body: data }),
   seoAudit: () => request('/seo/audit'),
+  seoAiAudit: (data = {}) => request('/seo/ai/audit', { method: 'POST', body: JSON.stringify(data) }),
+  seoAiOptimize: (data = {}) => request('/seo/ai/optimize', { method: 'POST', body: JSON.stringify(data) }),
+  seoAiDuplicates: (data = {}) => request('/seo/ai/duplicates', { method: 'POST', body: JSON.stringify(data) }),
 
   // Upload
   upload: (file) => {

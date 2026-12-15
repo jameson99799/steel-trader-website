@@ -1476,6 +1476,23 @@ Requirements:
   try { db.exec('CREATE INDEX IF NOT EXISTS idx_categories_parent_enabled ON categories(parent_id, is_enabled)') } catch (e) { }
   try { db.exec('CREATE INDEX IF NOT EXISTS idx_news_categories_slug ON news_categories(slug)') } catch (e) { }
 
+  // ── Slug redirects (301) for merged / duplicate content ──────────────────
+  // When the AI SEO optimizer (or an admin) merges a duplicate article or
+  // renames a slug, the old slug is recorded here and permanently redirected
+  // to the canonical slug by the SSR router.
+  try {
+    db.exec(`CREATE TABLE IF NOT EXISTS content_redirects (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      content_type TEXT NOT NULL,
+      old_slug TEXT NOT NULL,
+      new_slug TEXT NOT NULL,
+      reason TEXT DEFAULT 'duplicate',
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE(content_type, old_slug)
+    )`)
+  } catch (e) { }
+  try { db.exec('CREATE INDEX IF NOT EXISTS idx_content_redirects_lookup ON content_redirects(content_type, old_slug)') } catch (e) { }
+
   // 初始化默认数据
   const userCount = db.prepare('SELECT COUNT(*) as count FROM users').get().count
   if (userCount === 0) {

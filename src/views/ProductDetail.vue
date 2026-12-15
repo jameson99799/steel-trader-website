@@ -304,6 +304,7 @@ import { useRoute } from 'vue-router'
 import { useLang } from '../composables/useLang'
 import api from '../api'
 import { imageUrl } from '../utils/imageUrl'
+import { finalizeTitle } from '../../shared/seoTitle.js'
 import { sizeContentImages } from '../utils/sizeContentImages.js'
 import { getCenteredThumbnailScrollLeft } from '../utils/thumbnailScroll.js'
 import { sanitizeRichHtml } from '../utils/sanitizeHtml.js'
@@ -715,7 +716,7 @@ function updateProductSeo(comp) {
   // company name like SSR does, so hydrated title == server-rendered title.
   const seoTitle = localizedValue(p, 'seo_title') || p.seo_title || productName
   const companyName = comp?.name_en || comp?.name || 'SunSea Steel'
-  document.title = seoTitle.includes(companyName) ? seoTitle : `${seoTitle} | ${companyName}`
+  document.title = finalizeTitle(seoTitle, { companyName, truncate: true })
   const setMeta = (prop, content) => {
     if (!content) return
     let element = document.querySelector(`meta[property="${prop}"]`) || document.querySelector(`meta[name="${prop}"]`)

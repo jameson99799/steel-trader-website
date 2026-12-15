@@ -17,7 +17,7 @@ const LISTING_I18N = {
       h1: 'Steel Industry News'
     },
     productCategory: {
-      title: '{category} Steel Coil Products - Manufacturer & Exporter | {company}',
+      title: '{category} - Manufacturer & Exporter | {company}',
       desc: 'Browse all {category} products from {company}. Factory-direct steel coil manufacturer in Shandong, China. ASTM / JIS / EN certified. Competitive FOB pricing and fast global shipping.'
     },
     newsCategory: {

@@ -10,6 +10,7 @@ import { stripSeoSecrets } from '../services/seoSanitizer.js'
 import { sanitizeOrganizationType } from '../services/seoSettingsSchema.js'
 import { auditMultilingualSeo } from '../services/multilingualSeoAudit.js'
 import { auditLiveHtml } from '../services/liveSeoAudit.js'
+import { auditSeoContent, optimizeSeoWithAi, dedupeSeoWithAi } from '../services/aiSeoService.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 
@@ -383,6 +384,60 @@ router.get('/audit', authMiddleware, (req, res) => {
             '📊 通过Google Analytics观察哪些页面流量高，持续优化'
         ]
     })
+})
+
+// ── AI SEO: deterministic audit of titles / descriptions / slugs / duplicates ──
+// POST /api/seo/ai/audit  { types?: ['news','product'], include_ok?: boolean }
+router.post('/ai/audit', authMiddleware, (req, res) => {
+    try {
+        const types = Array.isArray(req.body?.types) && req.body.types.length ? req.body.types : ['news', 'product']
+        const includeOk = req.body?.include_ok === true || req.body?.include_ok === 'true'
+        res.json(auditSeoContent({}, { types, includeOk }))
+    } catch (e) {
+        res.status(e.statusCode || 500).json({ error: e.message })
+    }
+})
+
+// POST /api/seo/ai/optimize
+// { apply?: boolean, types?, limit?=20, offset?=0, ids?, force?, channel_id?, model? }
+// Dry-run by default: returns AI proposals without writing to the database.
+router.post('/ai/optimize', authMiddleware, async (req, res) => {
+    try {
+        const b = req.body || {}
+        const result = await optimizeSeoWithAi({}, {
+            apply: b.apply === true || b.apply === 'true',
+            types: Array.isArray(b.types) && b.types.length ? b.types : ['news', 'product'],
+            limit: b.limit ? parseInt(b.limit, 10) : 20,
+            offset: b.offset ? parseInt(b.offset, 10) : 0,
+            ids: Array.isArray(b.ids) ? b.ids : null,
+            force: b.force === true || b.force === 'true',
+            channelId: b.channel_id || null,
+            model: b.model || null
+        })
+        res.json(result)
+    } catch (e) {
+        res.status(e.statusCode || 500).json({ error: e.message })
+    }
+})
+
+// POST /api/seo/ai/duplicates
+// { apply?: boolean, use_ai?: boolean, action?: 'unpublish'|'redirect'|'delete', types?, channel_id?, model? }
+router.post('/ai/duplicates', authMiddleware, async (req, res) => {
+    try {
+        const b = req.body || {}
+        const action = ['unpublish', 'redirect', 'delete'].includes(b.action) ? b.action : 'unpublish'
+        const result = await dedupeSeoWithAi({}, {
+            apply: b.apply === true || b.apply === 'true',
+            useAi: b.use_ai !== false && b.use_ai !== 'false',
+            action,
+            types: Array.isArray(b.types) && b.types.length ? b.types : ['news', 'product'],
+            channelId: b.channel_id || null,
+            model: b.model || null
+        })
+        res.json(result)
+    } catch (e) {
+        res.status(e.statusCode || 500).json({ error: e.message })
+    }
 })
 
 export default router

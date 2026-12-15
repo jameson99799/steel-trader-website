@@ -139,6 +139,7 @@ import { useRouter, useRoute } from 'vue-router'
 import { useLang } from '../composables/useLang'
 import api from '../api'
 import { imageUrl } from '../utils/imageUrl'
+import { finalizeTitle } from '../../shared/seoTitle.js'
 import RalColors from './RalColors.vue'
 import RoofingProfiles from './RoofingProfiles.vue'
 import DailyPrice from './DailyPrice.vue'
@@ -171,9 +172,9 @@ function updatePageTitle() {
   if (activeCategory.value) {
     const catName = localizedValue(activeCategory.value, 'name') || activeCategory.value.name_en || activeCategory.value.name || ''
     const tpl = copy.newsCategory?.title || '{category} - Steel Industry Articles | {company}'
-    document.title = tpl.replace('{category}', catName).replace('{company}', companyName)
+    document.title = finalizeTitle(tpl.replace('{category}', catName).replace('{company}', companyName), { companyName, truncate: true })
   } else if (copy.news?.title) {
-    document.title = copy.news.title.replace('{company}', companyName)
+    document.title = finalizeTitle(copy.news.title.replace('{company}', companyName), { companyName, truncate: true })
   }
 }
 watch([activeCategory, () => route.name], updatePageTitle)

@@ -3,6 +3,7 @@ import { getAll, getOne, run, findFuzzyBySlug } from '../db.js'
 import { authMiddleware } from '../middleware/auth.js'
 import { upload, compressUploads } from '../middleware/upload.js'
 import { loadTranslationsForLang, translateNews } from '../helpers/translate.js'
+import { findDuplicateBySlugBase } from '../services/contentDedupe.js'
 
 const router = Router()
 
@@ -129,7 +130,22 @@ router.post('/', authMiddleware, upload.single('cover_image'), compressUploads, 
         const baseSlug = slugify(title_en || title) || 'news'
         // Never trust a client-provided slug — sanitize it (a raw title with
         // spaces/"?" creates URLs that 404 and pollutes the news sitemap).
-        const cleanSlug = slugify(req.body.slug || '') || uniqueSlug(baseSlug)
+        const cleanSlug = slugify(req.body.slug || '') || baseSlug
+
+        // Duplicate guard: the same topic (same slug base, ignoring -2/-3
+        // counters) must not be published twice — that is how the Mexico
+        // "2025 / 2025-2 / 2025-3" duplicates were created. Update the existing
+        // article instead, or pass allow_duplicate=true to force a new one.
+        const allowDuplicate = req.body.allow_duplicate === true || req.body.allow_duplicate === 'true' || req.body.allow_duplicate === '1'
+        if (!allowDuplicate) {
+            const dup = findDuplicateBySlugBase(getAll, 'news', cleanSlug)
+            if (dup) {
+                return res.status(409).json({
+                    error: `检测到重复文章：已存在同主题文章 #${dup.id}（${dup.slug}），请改为编辑该文章，或传 allow_duplicate=true 强制新建`,
+                    duplicate: { id: dup.id, slug: dup.slug, title: dup.title_en || dup.title, status: dup.status }
+                })
+            }
+        }
 
         const result = run(
             `INSERT INTO news (title, title_en, slug, summary, summary_en, content, cover_image, seo_title, seo_description, seo_keywords, status, sort_order, render_mode, category_id)

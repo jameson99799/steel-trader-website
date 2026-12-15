@@ -5,6 +5,7 @@ import nodemailer from 'nodemailer'
 import { normalizeEmail, smtpTransportOptions } from '../services/mailerPolicy.js'
 import { applyUnsubscribe } from '../services/mailCompliance.js'
 import { normalizePriceUsd } from './products.js'
+import { findDuplicateBySlugBase } from '../services/contentDedupe.js'
 import {
     createLegacySeoReviewHandler,
     productReviewStore,
@@ -584,6 +585,19 @@ router.post('/news', apiKeyMiddleware, (req, res) => {
 
     const baseSlugStr = slugify(title_en || title) || 'news'
     const finalSlug = slug || uniqueSlug('news', baseSlugStr)
+
+    // Duplicate guard: same topic (same slug base, ignoring -2/-3 counters)
+    // must not be created twice. Pass allow_duplicate=true to override.
+    const allowDuplicate = req.body.allow_duplicate === true || req.body.allow_duplicate === 'true' || req.body.allow_duplicate === '1'
+    if (!allowDuplicate) {
+        const dup = findDuplicateBySlugBase(getAll, 'news', finalSlug)
+        if (dup) {
+            return res.status(409).json({
+                error: 'Duplicate news article: an article with the same topic/slug already exists',
+                duplicate: { id: dup.id, slug: dup.slug, status: dup.status }
+            })
+        }
+    }
 
     let newId
     try {

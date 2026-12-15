@@ -10,6 +10,48 @@
       </div>
     </div>
 
+    <!-- AI SEO Tools -->
+    <div class="ai-seo-panel" style="background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:16px;margin-bottom:20px;">
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+        <strong style="font-size:15px;">🤖 AI SEO 检测与优化</strong>
+        <button class="btn btn-audit" @click="runAiAudit" :disabled="!!aiBusy">{{ aiBusy === 'audit' ? '检测中...' : 'AI 扫描标题/描述/Slug' }}</button>
+        <button class="btn btn-audit" @click="runAiOptimize(false)" :disabled="!!aiBusy">{{ aiBusy === 'opt' ? '生成中...' : 'AI 优化预览（前10条）' }}</button>
+        <button class="btn btn-primary" @click="runAiOptimize(true)" :disabled="!!aiBusy || !aiOptimizeResult?.results?.some(r => r.changed_fields && r.changed_fields.length)">应用优化</button>
+        <button class="btn btn-audit" @click="runAiDuplicates(false)" :disabled="!!aiBusy">{{ aiBusy === 'dup' ? '检测中...' : 'AI 重复文章检测' }}</button>
+        <button class="btn btn-primary" @click="runAiDuplicates(true)" :disabled="!!aiBusy || !aiDuplicateResult?.summary?.duplicates">应用去重（301+下线）</button>
+      </div>
+      <p style="margin:8px 0 0;font-size:12px;color:#6b7280;">标题统一压缩到 ≤60 字符、描述 120–160 字符、slug 规范化为小写连字符。预览不会写入数据库，点击“应用”后才会保存，并自动为旧 slug 记录 301 重定向。</p>
+      <div v-if="aiAuditResult" style="margin-top:12px;font-size:13px;line-height:1.8;">
+        <div>新闻：共 {{ aiAuditResult.summary.news.total }} 篇，待优化 {{ aiAuditResult.summary.news.needs_optimization }}；产品：共 {{ aiAuditResult.summary.product.total }} 个，待优化 {{ aiAuditResult.summary.product.needs_optimization }}；重复组 {{ aiAuditResult.summary.duplicate_groups }} 个。</div>
+        <ul style="max-height:180px;overflow:auto;margin:6px 0 0;padding-left:18px;">
+          <li v-for="it in aiAuditResult.items.slice(0, 30)" :key="it.type + it.id">
+            [{{ it.type === 'news' ? '文章' : '产品' }} #{{ it.id }}] {{ it.title }} — 问题：{{ Object.values(it.issues).flat().join(', ') }}
+          </li>
+        </ul>
+      </div>
+      <div v-if="aiOptimizeResult" style="margin-top:12px;font-size:13px;">
+        <div>候选 {{ aiOptimizeResult.total_candidates }} 条，本次处理 {{ aiOptimizeResult.processed }} 条，已改动 {{ aiOptimizeResult.changed }} 条{{ aiOptimizeResult.dry_run ? '（预览，未写入）' : '' }}。</div>
+        <ul style="max-height:200px;overflow:auto;margin:6px 0 0;padding-left:18px;">
+          <li v-for="r in aiOptimizeResult.results" :key="r.type + r.id" style="margin-bottom:6px;">
+            [{{ r.type === 'news' ? '文章' : '产品' }} #{{ r.id }}] {{ r.title }}
+            <span v-if="r.error" style="color:#b91c1c;">（AI失败，使用规则回退）</span>
+            <div style="color:#4b5563;">标题：{{ r.after?.seo_title }}（{{ r.after?.seo_title?.length }}）</div>
+            <div style="color:#4b5563;">描述：{{ r.after?.seo_description }}（{{ r.after?.seo_description?.length }}）</div>
+            <div v-if="r.after?.slug && r.after.slug !== r.before.slug" style="color:#1d4ed8;">Slug：{{ r.before.slug }} → {{ r.after.slug }}（将自动 301）</div>
+          </li>
+        </ul>
+      </div>
+      <div v-if="aiDuplicateResult" style="margin-top:12px;font-size:13px;">
+        <div>重复组 {{ aiDuplicateResult.summary.groups }} 个，重复项 {{ aiDuplicateResult.summary.duplicates }} 个{{ aiDuplicateResult.dry_run ? '（预览，未写入）' : '，已 301 重定向 ' + aiDuplicateResult.summary.redirected + '，已下线 ' + aiDuplicateResult.summary.unpublished }}。</div>
+        <ul style="max-height:200px;overflow:auto;margin:6px 0 0;padding-left:18px;">
+          <li v-for="g in aiDuplicateResult.groups" :key="g.id">
+            保留：#{{ g.keeper.id }} {{ g.keeper.slug }}（{{ g.explanation }}）
+            <span v-for="d in g.duplicates" :key="d.type + d.id">；副本 #{{ d.id }} {{ d.slug }} → {{ d.action }}</span>
+          </li>
+        </ul>
+      </div>
+    </div>
+
     <!-- Audit Results -->
     <div v-if="auditResult" class="audit-section">
       <div class="audit-score-card">
@@ -358,6 +400,10 @@ const refreshResult = ref(null)
 const ogFile = ref(null)
 const ogPreview = ref(null)
 const auditResult = ref(null)
+const aiBusy = ref('')
+const aiAuditResult = ref(null)
+const aiOptimizeResult = ref(null)
+const aiDuplicateResult = ref(null)
 
 const showMediaPicker = ref(false)
 const mediaPickerSearch = ref('')
@@ -565,6 +611,48 @@ async function runAudit() {
     auditResult.value = await api.seoAudit()
   } catch(e) { alert('检测失败: ' + e.message) }
   auditing.value = false
+}
+
+async function runAiAudit() {
+  aiBusy.value = 'audit'
+  try {
+    aiAuditResult.value = await api.seoAiAudit({ include_ok: false })
+  } catch (e) { alert('AI 扫描失败: ' + e.message) }
+  aiBusy.value = ''
+}
+
+async function runAiOptimize(apply) {
+  if (apply) {
+    const count = aiOptimizeResult.value?.results?.filter(r => r.changed_fields && r.changed_fields.length).length || 0
+    if (!confirm(`确认把 AI 优化结果写入数据库？将更新 ${count} 条内容（旧的 slug 会自动记录 301 重定向）。`)) return
+  }
+  aiBusy.value = 'opt'
+  try {
+    const data = { apply, limit: 10 }
+    if (apply && aiOptimizeResult.value?.results?.length) {
+      data.ids = aiOptimizeResult.value.results.map(r => r.id)
+    }
+    aiOptimizeResult.value = await api.seoAiOptimize(data)
+    if (apply) {
+      alert(`已应用优化，共更新 ${aiOptimizeResult.value.changed} 条。`)
+    }
+  } catch (e) { alert('AI 优化失败: ' + e.message) }
+  aiBusy.value = ''
+}
+
+async function runAiDuplicates(apply) {
+  if (apply) {
+    const n = aiDuplicateResult.value?.summary?.duplicates || 0
+    if (!confirm(`确认处理 ${n} 篇重复内容？副本将被 301 重定向到保留版本并下线（status=0）。`)) return
+  }
+  aiBusy.value = 'dup'
+  try {
+    aiDuplicateResult.value = await api.seoAiDuplicates({ apply, action: 'unpublish' })
+    if (apply) {
+      alert(`去重完成：301 重定向 ${aiDuplicateResult.value.summary.redirected} 条，下线 ${aiDuplicateResult.value.summary.unpublished} 条。`)
+    }
+  } catch (e) { alert('重复检测失败: ' + e.message) }
+  aiBusy.value = ''
 }
 
 async function triggerRefresh() {

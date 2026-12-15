@@ -156,6 +156,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useLang } from '../composables/useLang'
 import api from '../api'
 import { imageUrl } from '../utils/imageUrl'
+import { finalizeTitle } from '../../shared/seoTitle.js'
 
 const route = useRoute()
 const router = useRouter()
@@ -206,10 +207,10 @@ function updatePageTitle() {
   const copy = state.seoPageCopy || {}
   if (selectedCategory.value) {
     const catName = currentCategoryName.value || selectedCategory.value
-    const tpl = copy.productCategory?.title || '{category} Steel Coil Products - Manufacturer & Exporter | {company}'
-    document.title = tpl.replace('{category}', catName).replace('{company}', companyName)
+    const tpl = copy.productCategory?.title || '{category} - Manufacturer & Exporter | {company}'
+    document.title = finalizeTitle(tpl.replace('{category}', catName).replace('{company}', companyName), { companyName, truncate: true })
   } else if (copy.products?.title) {
-    document.title = copy.products.title.replace('{company}', companyName)
+    document.title = finalizeTitle(copy.products.title.replace('{company}', companyName), { companyName, truncate: true })
   }
 }
 watch([selectedCategory, currentCategoryName], updatePageTitle)

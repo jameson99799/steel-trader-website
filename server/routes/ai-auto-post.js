@@ -6,6 +6,7 @@ import { join, dirname } from 'path'
 import { fileURLToPath } from 'url'
 import { applyWatermark } from '../utils/watermark.js'
 import { processTranslationQueue } from './translation.js'
+import { findDuplicateBySlugBase } from '../services/contentDedupe.js'
 
 
 const __filename = fileURLToPath(import.meta.url)
@@ -243,6 +244,15 @@ async function executeGeneration(isTest = false) {
   }
   // Remove any leftover unused placeholders
   bodyContent = bodyContent.replace(/\[IMAGE_\d+\]/g, '')
+
+  // Duplicate guard: do not auto-publish a second article on the same topic
+  // (same slug base). The worker skips it and logs the existing article id.
+  const topicSlug = (metadata.title || product || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').substring(0, 60)
+  const duplicatePost = findDuplicateBySlugBase(getAll, 'news', topicSlug)
+  if (duplicatePost) {
+    logMsg(`Duplicate skipped: existing article #${duplicatePost.id} (${duplicatePost.slug}) already covers "${metadata.title || product}"`)
+    return { skipped: true, reason: 'duplicate', duplicateId: duplicatePost.id, duplicateSlug: duplicatePost.slug }
+  }
 
   // Generate slug
   const slug = (metadata.title || product || `post-${Date.now()}`).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').substring(0, 60) + '-' + Date.now()

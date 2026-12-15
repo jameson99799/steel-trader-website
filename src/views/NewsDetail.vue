@@ -156,7 +156,7 @@
     </div>
 
     <div class="lightbox-content" @click.stop v-if="lightboxImages.length > 0">
-      <img :src="lightboxImages[lightboxIndex]" @click="closeLightbox" />
+      <img :src="lightboxImages[lightboxIndex]" :alt="localizedValue(article, 'title') || 'Article image'" @click="closeLightbox" />
     </div>
 
     <div class="lightbox-content" @click.stop v-if="lightboxActiveVideo" style="width:100%; display:flex; flex-direction:column; align-items:center;">
@@ -186,6 +186,7 @@ import { useRoute } from 'vue-router'
 import { useLang } from '../composables/useLang'
 import api from '../api'
 import { imageUrl } from '../utils/imageUrl'
+import { finalizeTitle } from '../../shared/seoTitle.js'
 import { sizeContentImages } from '../utils/sizeContentImages.js'
 import { sanitizeRichHtml } from '../utils/sanitizeHtml.js'
 import LazyVideo from '../components/LazyVideo.vue'
@@ -587,7 +588,10 @@ async function loadArticle(slug) {
     company.value = comp
     seoSettings.value = seoRes
     if (article.value) {
-      document.title = localizedValue(article.value, 'seo_title') || article.value.seo_title || localizedValue(article.value, 'title')
+      document.title = finalizeTitle(
+        localizedValue(article.value, 'seo_title') || article.value.seo_title || localizedValue(article.value, 'title') || '',
+        { companyName: comp?.name_en || comp?.name || '', truncate: true }
+      )
 
       // ── GEO: Inject Article JSON-LD ──────────────────────────
       const a = article.value

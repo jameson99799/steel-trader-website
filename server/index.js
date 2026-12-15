@@ -37,6 +37,7 @@ import { buildHomeInitialState } from './services/homeInitialState.js'
 import { resolveHomeFaqs } from './services/homeFaq.js'
 import { createDailyPriceStore } from './services/dailyPrice.js'
 import { computePanelRowPrice } from '../shared/dailyPriceCalc.js'
+import { finalizeTitle } from '../shared/seoTitle.js'
 import { createFaviconHandler } from './services/favicon.js'
 import authRoutes from './routes/auth.js'
 import securityRoutes from './routes/security.js'
@@ -62,7 +63,8 @@ import { stripSeoSecrets } from './services/seoSanitizer.js'
 import { normalizeRobotsTxt } from './utils/robots.js'
 import { finalizeMetaDescription } from './services/metaDescription.js'
 import { sanitizeOrganizationType } from './services/seoSettingsSchema.js'
-import { PRIMARY_CONTENT_LANGS, getLocalizedLangsFor, getRouteIndexableLangs } from './services/indexingPolicy.js'
+import { PRIMARY_CONTENT_LANGS, getLocalizedLangsFor, getRouteIndexableLangs, isProductLocalized, isNewsLocalized, localizedLangsForItem } from './services/indexingPolicy.js'
+import { getSlugRedirect } from './services/contentDedupe.js'
 import indexingRoutes, { startIndexingScheduler } from './routes/indexing.js'
 import aiRoutes from './routes/ai.js'
 import aiAutoPostRoutes from './routes/ai-auto-post.js'
@@ -496,6 +498,26 @@ ${contactLines.join('\n')}
       }
     }))
 
+    // Legacy entry URLs that duplicate the canonical home / language home:
+    // /index.html → /en and /zh-cn → /zh (permanent 301, runs before static so
+    // /index.html is never served as a duplicate 200 page)
+    app.use((req, res, next) => {
+      if (req.method !== 'GET' && req.method !== 'HEAD') return next()
+      const p = req.path
+      const qs = req.url.slice(req.path.length)
+      const lower = p.toLowerCase()
+      if (lower === '/index.html' || lower === '/index.htm') {
+        return res.redirect(301, '/en' + qs)
+      }
+      if (lower === '/zh-cn' || lower.startsWith('/zh-cn/')) {
+        let rest = p.slice('/zh-cn'.length)
+        if (rest === '/') rest = ''
+        else if (rest.length > 1 && rest.endsWith('/')) rest = rest.slice(0, -1)
+        return res.redirect(301, '/zh' + rest + qs)
+      }
+      next()
+    })
+
     // 生产环境静态文件
     if (NODE_ENV === 'production') {
       // Hashed asset files get long cache (JS/CSS/images with hash in filename)
@@ -808,6 +830,12 @@ ${contactLines.join('\n')}
           if (productMatch) {
             matchedRoute = true
             const slug = productMatch[1]
+            // Merged/renamed products: permanent 301 to the canonical slug
+            const productRedirect = getSlugRedirect(getOne, 'product', slug)
+            if (productRedirect) {
+              const qs = req.url.slice(req.path.length)
+              return res.redirect(301, `/${lang}/products/${productRedirect}${qs}`)
+            }
             const visibility = publicProductVisibility('p')
             let product = getOne(`SELECT p.*, c.name_en as category_name_en, c.name as category_name FROM products p LEFT JOIN categories c ON p.category_id=c.id WHERE p.slug=? AND p.status=1${visibility.clause}`, [slug, ...visibility.params])
             if (!product) {
@@ -845,12 +873,15 @@ ${contactLines.join('\n')}
               }
               // Untranslated language variant: product exists only in English under this
               // /xx/ URL — don't let Google index it as duplicate thin content.
-              if (lang !== 'en' && lang !== 'zh') {
-                const hasRealTranslation = !!product[`name_${lang}`] && !!product[`description_${lang}`]
-                if (!hasRealTranslation) forceNoindex = true
-              }
+              // zh is NOT assumed to be native: English-only products must not be
+              // indexed under /zh either (see isProductLocalized).
+              if (lang !== 'en' && !isProductLocalized(product, lang)) forceNoindex = true
               // hreflang/canonical variants may only point at fully-localized locales.
-              routeIndexableLangs = new Set([...PRIMARY_CONTENT_LANGS, ...getLocalizedLangsFor('product', product.id)].filter(code => readyLangSet.has(code)))
+              routeIndexableLangs = localizedLangsForItem(
+                [...readyLangSet],
+                getLocalizedLangsFor('product', product.id),
+                isProductLocalized(product, 'zh')
+              )
               const seoT = getSeoTrans('product', product.id, lang)
               const localizedPName = product[`name_${lang}`]
               const pName = localizedPName
@@ -1011,6 +1042,12 @@ ${contactLines.join('\n')}
           if (newsMatch) {
             matchedRoute = true
             const slug = newsMatch[1]
+            // Merged/duplicate articles: permanent 301 to the canonical slug
+            const newsRedirect = getSlugRedirect(getOne, 'news', slug)
+            if (newsRedirect) {
+              const qs = req.url.slice(req.path.length)
+              return res.redirect(301, `/${lang}/news/${newsRedirect}${qs}`)
+            }
             let article = getOne('SELECT * FROM news WHERE slug=? AND status=1', [slug])
             if (!article) {
               // Dirty-URL rescue: legacy indexed URLs may carry raw-title slugs
@@ -1102,14 +1139,16 @@ ${contactLines.join('\n')}
               // Replace template placeholders with real company data
               const whatsappLink = company.whatsapp ? `https://wa.me/${company.whatsapp.replace(/[^0-9]/g, '')}` : '#'
               const rawContent = article[`content_${lang}`] || article.content || ''
-              // Untranslated language variant: /es/, /fr/, … shows English content under a
+              // Untranslated language variant: /es/, /fr/, … (and /zh/ when the
+              // article has no Chinese text) shows English content under a
               // foreign URL — don't let Google index it as duplicate thin content.
-              if (lang !== 'en' && lang !== 'zh') {
-                const hasRealTranslation = !!article[`title_${lang}`] && !!article[`content_${lang}`]
-                if (!hasRealTranslation) forceNoindex = true
-              }
+              if (lang !== 'en' && !isNewsLocalized(article, lang)) forceNoindex = true
               // hreflang/canonical variants may only point at fully-localized locales.
-              routeIndexableLangs = new Set([...PRIMARY_CONTENT_LANGS, ...getLocalizedLangsFor('news', article.id)].filter(code => readyLangSet.has(code)))
+              routeIndexableLangs = localizedLangsForItem(
+                [...readyLangSet],
+                getLocalizedLangsFor('news', article.id),
+                isNewsLocalized(article, 'zh')
+              )
               let articleBody = rawContent
                 .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, '')
                 .replace(/<style[^>]*>[\s\S]*?<\/style>/gi, '')
@@ -1151,7 +1190,40 @@ ${contactLines.join('\n')}
               // page: display:none still downloads the raw file, and covers
               // can be videos). The Article JSON-LD `image` + og:image cover it.
               const ssrFeaturedImgNews = ''
-              ssrContent = `<article id="ssr-article"><h1>${escATitle}</h1><p class="summary">${escASummary}</p><div class="content">${articleBody}</div>${newsFaqHtml}</article>`
+              // Internal links (SEO/GEO topic clusters): related articles in the
+              // same category + a few product pages, so every article SSR carries
+              // enough crawlable in-body links (previously many had < 3).
+              let relatedNewsHtml = ''
+              try {
+                const relatedNews = getAll(
+                  `SELECT id, slug, title_en, title, summary_en, summary FROM news WHERE status=1 AND id != ?` +
+                  (article.category_id ? ' AND category_id = ?' : '') +
+                  ' ORDER BY sort_order, id DESC LIMIT 4',
+                  article.category_id ? [article.id, article.category_id] : [article.id]
+                )
+                if (relatedNews.length) {
+                  if (tMap) relatedNews.forEach(n => translateNews(n, tMap, lang))
+                  relatedNewsHtml = '<h2>Related Articles</h2><ul>' + relatedNews.map(n =>
+                    `<li><a href="${siteUrl}/${lang}/news/${n.slug || n.id}">${esc(pickLocalized(n, 'title'))}</a></li>`
+                  ).join('') + '</ul>'
+                }
+              } catch (e) {}
+              let relatedProductsNewsHtml = ''
+              try {
+                const rpVis = publicProductVisibility('products')
+                const rpList = getAll(
+                  `SELECT id, slug, name_en, name FROM products WHERE status=1${rpVis.clause} ORDER BY id DESC LIMIT 4`,
+                  rpVis.params
+                )
+                if (rpList.length) {
+                  relatedProductsNewsHtml = '<h2>Related Products</h2><ul>' + rpList.map(rp => {
+                    if (tMap) translateProduct(rp, tMap, lang)
+                    const rpName = rp[`name_${lang}`] || rp.name_en || rp.name
+                    return `<li><a href="${siteUrl}/${lang}/products/${rp.slug || rp.id}">${esc(rpName)}</a></li>`
+                  }).join('') + '</ul>'
+                }
+              } catch (e) {}
+              ssrContent = `<article id="ssr-article"><h1>${escATitle}</h1><p class="summary">${escASummary}</p><div class="content">${articleBody}</div>${newsFaqHtml}${relatedNewsHtml}${relatedProductsNewsHtml}</article>`
               
               // Expose ssrData for client-side Vue hydration
               req.ssrArticle = article
@@ -1307,12 +1379,27 @@ ${contactLines.join('\n')}
               { '@type': 'ListItem', position: 1, name: seoCopy.breadcrumbHome, item: `${siteUrl}/${lang}` },
               { '@type': 'ListItem', position: 2, name: aboutLabel, item: pageCanonical }
             ] })
+            // LocalBusiness references the single site-wide organization node
+            // (same @id) and adds the local fields instead of declaring a
+            // second, conflicting company entity.
             extraSchemas += jsonLd({
               '@context': 'https://schema.org', '@type': 'LocalBusiness',
+              '@id': `${siteUrl}/#organization`,
               name: companyName, url: siteUrl,
-              address: { '@type': 'PostalAddress', addressCountry: 'CN', addressRegion: 'Shandong', addressLocality: 'Liaocheng' },
+              address: {
+                '@type': 'PostalAddress',
+                ...(company.address_en || company.address ? { streetAddress: company.address_en || company.address } : {}),
+                addressCountry: 'CN', addressRegion: 'Shandong', addressLocality: 'Liaocheng'
+              },
+              ...(seoSettings.geo_lat && seoSettings.geo_lng ? {
+                geo: { '@type': 'GeoCoordinates', latitude: parseFloat(seoSettings.geo_lat), longitude: parseFloat(seoSettings.geo_lng) }
+              } : {}),
               ...(company.email && { email: company.email }),
               ...(company.phone && { telephone: company.phone }),
+              ...(companyLogoUrl && { image: companyLogoUrl }),
+              ...(company.facebook || company.linkedin || company.instagram ? {
+                sameAs: [company.facebook, company.linkedin, company.instagram, company.tiktok, company.twitter].filter(Boolean)
+              } : {}),
               description: (pickLocalized(company, 'description') || '').substring(0, 300)
             })
             // Fully render About page content for GEO AI crawlers, using the same
@@ -1607,8 +1694,11 @@ ${contactLines.join('\n')}
           }
 
         // ── Global Organization schema (on every page) ──
+        // Stable @id lets the About page's LocalBusiness (and Product
+        // manufacturer/seller references) point at the same entity.
         const orgSchema = {
           '@context': 'https://schema.org', '@type': orgType,
+          '@id': `${siteUrl}/#organization`,
           name: companyName,
           url: siteUrl,
           ...(companyLogoUrl && { logo: companyLogoUrl }),
@@ -1693,12 +1783,16 @@ ${contactLines.join('\n')}
             companyName: companyNameTranslated
           })
         }
-        // Full title/description in the head — Google truncates for display
-        // itself; pre-truncating with "…" loses ranking-relevant text.
-        // (og/twitter snippets keep their own shorter limits.)
-        const ogTitle = (pageTitle || '').substring(0, 110)
+        // Title tags are normalized to Google's ~60 character SERP budget:
+        // the 28-char legal brand suffix is replaced by the short brand and only
+        // appended when it fits; long editorial headlines are cut at a word
+        // boundary. See shared/seoTitle.js.
+        const titleForHead = isNotFound
+          ? (pageTitle || '')
+          : finalizeTitle(pageTitle, { companyName, truncate: true })
+        // og/twitter snippets keep their own shorter limits.
+        const ogTitle = (titleForHead || '').substring(0, 110)
         const safeDesc = (pageDesc || '').substring(0, 160)
-        const titleForHead = pageTitle || ''
         const isPrivateRoute = url.startsWith('/admin') || url.startsWith('/crm')
         // Static/listing/category pages only have localized variants in the primary
         // locales; secondary languages picked up here render untranslated content.
@@ -1756,6 +1850,23 @@ ${contactLines.join('\n')}
           lang,
           translationMap: tMap
         })
+
+        // First-screen hero skeleton for the homepage: paints the hero text
+        // straight from HTML so JS-capable visitors don't stare at a blank
+        // #app while the bundle loads. Vue's mount('#app') clears it; no-JS
+        // visitors never see it (noscript rule in index.html) and keep the
+        // full #ssr-content article instead. Uses a <p>, not an <h1>, so the
+        // document keeps exactly one H1.
+        if (!isNotFound && matchedRoute && (subPath === '' || subPath === '/')) {
+          const heroForSkeleton = homeInitialState.hero || {}
+          const skTag = heroForSkeleton[`tag_${lang}`] || heroForSkeleton.tag_en || heroForSkeleton.tag || ''
+          const skTitle = heroForSkeleton[`title_${lang}`] || heroForSkeleton.title_en || heroForSkeleton.title || ''
+          const skSub = heroForSkeleton[`subtitle_${lang}`] || heroForSkeleton.subtitle_en || heroForSkeleton.subtitle || ''
+          if (skTitle) {
+            const skeleton = `<div id="ssr-hero" aria-hidden="true"><div class="ssr-hero-inner"><span class="ssr-hero-tag">${esc(skTag)}</span><p class="ssr-hero-title">${esc(skTitle)}</p><p class="ssr-hero-sub">${esc(skSub)}</p></div></div>`
+            html = html.replace('<div id="ssr-content">', `${skeleton}\n<div id="ssr-content">`)
+          }
+        }
 
         const initialState = {
           lang,

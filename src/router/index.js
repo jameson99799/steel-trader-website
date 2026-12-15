@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { useLang } from '../composables/useLang'
+import { finalizeTitle } from '../../shared/seoTitle.js'
 
 import Home from '../views/Home.vue'
 import Layout from '../views/Layout.vue'
@@ -226,7 +227,7 @@ router.afterEach((to) => {
   const setSpecific = (tpl) => {
     if (!tpl) return
     const title = fill(tpl, { company: baseTitle })
-    document.title = title.includes(baseTitle) ? title : `${title} | ${baseTitle}`
+    document.title = finalizeTitle(title, { companyName: baseTitle, truncate: true })
   }
 
   const titleMap = {
@@ -245,7 +246,11 @@ router.afterEach((to) => {
   }
   const setter = titleMap[to.name]
   if (typeof setter === 'function') setter()
-  else if (to.name === 'Home') document.title = baseTitle
+  else if (to.name === 'Home') {
+    document.title = seoCopy.home?.title
+      ? finalizeTitle(fill(seoCopy.home.title, { company: baseTitle }), { companyName: baseTitle, truncate: true })
+      : finalizeTitle(baseTitle, { companyName: baseTitle, truncate: true })
+  }
 })
 
 export default router

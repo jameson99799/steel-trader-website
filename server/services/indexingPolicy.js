@@ -3,6 +3,59 @@ import { getAll } from '../db.js'
 // Locales authored natively in the CMS (English + Chinese content always exist).
 export const PRIMARY_CONTENT_LANGS = Object.freeze(['en', 'zh'])
 
+// CJK Unified Ideographs — used to verify that a "zh" variant really contains
+// Chinese text instead of falling back to the English source article.
+const CJK_RE = /[\u3400-\u9fff]/
+
+export function hasCjkText(value) {
+  return CJK_RE.test(String(value ?? ''))
+}
+
+// News is natively authored in Chinese when the main `title`/`content` columns
+// carry CJK text, or when a real zh translation was injected into `_zh` fields.
+export function isNewsLocalized(record, lang) {
+  if (!record) return false
+  if (lang === 'en') return true
+  if (lang === 'zh') {
+    const zhTitle = record.title_zh || ''
+    const zhContent = record.content_zh || ''
+    if (hasCjkText(zhTitle) && hasCjkText(zhContent)) return true
+    return hasCjkText(record.title) && hasCjkText(record.content)
+  }
+  return !!(record[`title_${lang}`] && record[`content_${lang}`])
+}
+
+// Products follow the same convention: `name`/`description` are the main
+// (Chinese) columns, `name_en`/`description_en` the English source.
+export function isProductLocalized(record, lang) {
+  if (!record) return false
+  if (lang === 'en') return true
+  if (lang === 'zh') {
+    const zhName = record.name_zh || record.name || ''
+    const zhDesc = record.description_zh || record.description || ''
+    return hasCjkText(zhName) && hasCjkText(zhDesc)
+  }
+  return !!(record[`name_${lang}`] && record[`description_${lang}`])
+}
+
+// Languages that are safe to expose in hreflang / sitemap for a single item:
+// English always, Chinese only when the item really has Chinese content, and
+// secondary locales only when a full translation exists.
+export function localizedLangsForItem(readyLangCodes, localizedSet, zhLocalized) {
+  const result = new Set(['en'])
+  if (zhLocalized) result.add('zh')
+  for (const code of localizedSet || []) {
+    if (code !== 'zh') result.add(code)
+  }
+  const ready = readyLangCodes == null ? null : new Set(readyLangCodes.map(c => (typeof c === 'string' ? c : c?.code)).filter(Boolean))
+  if (ready) {
+    for (const code of [...result]) {
+      if (!ready.has(code)) result.delete(code)
+    }
+  }
+  return result
+}
+
 // Fields that must carry a real translation for a variant to be treated as
 // fully localized. Mirrors the SSR forceNoindex checks in server/index.js
 // (product detail: name + description; news detail: title + content).
