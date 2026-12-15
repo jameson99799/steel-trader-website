@@ -5,7 +5,7 @@
 // 13-digit timestamp appended by the auto-post worker. Years (`-2025`) are part
 // of the topic and must never be stripped.
 
-export const REDIRECT_TYPES = Object.freeze(['news', 'product'])
+export const REDIRECT_TYPES = Object.freeze(['news', 'product', 'category'])
 
 export function slugBase(slug) {
   let value = String(slug ?? '').toLowerCase().trim()
@@ -52,5 +52,10 @@ export function saveSlugRedirect(run, type, oldSlug, newSlug, reason = 'duplicat
      ON CONFLICT(content_type, old_slug) DO UPDATE SET new_slug = excluded.new_slug, reason = excluded.reason`,
     [type, oldSlug, newSlug, reason]
   )
+  // `newSlug` is active content again — drop any redirect that used it as an
+  // old URL, otherwise renaming back and forth creates a redirect loop.
+  run('DELETE FROM content_redirects WHERE content_type = ? AND old_slug = ?', [type, newSlug])
+  // Point earlier redirects straight at the new target (no redirect chains).
+  run('UPDATE content_redirects SET new_slug = ? WHERE content_type = ? AND new_slug = ? AND old_slug != ?', [newSlug, type, oldSlug, oldSlug])
   return true
 }

@@ -4,13 +4,10 @@ import { authMiddleware } from '../middleware/auth.js'
 import { upload, compressUploads } from '../middleware/upload.js'
 import { loadTranslationsForLang, translateCategory } from '../helpers/translate.js'
 import { buildPublicCategoryTree, getVisibleCategoryIds } from '../services/catalogVisibility.js'
+import { slugifyCategory, nextUniqueCategorySlug, stripLegacyCategorySuffix } from '../services/categorySlug.js'
+import { saveSlugRedirect } from '../services/contentDedupe.js'
 
 const router = Router()
-
-function slugify(text, id) {
-  const base = text.toLowerCase().replace(/[^\w\s-]/g, '').replace(/[\s_-]+/g, '-').replace(/^-+|-+$/g, '').substring(0, 60)
-  return id ? `${base}-${id}` : base
-}
 
 router.get('/', (req, res) => {
   const allCategories = getAll('SELECT * FROM categories ORDER BY sort_order, id')
@@ -82,8 +79,11 @@ router.post('/', authMiddleware, upload.single('image'), compressUploads, (req, 
     const result = run('INSERT INTO categories (name, name_en, parent_id, sort_order, image, is_enabled) VALUES (?, ?, ?, ?, ?, 1)',
       [name, name_en || null, parseInt(parent_id), parseInt(sort_order), image])
     const newId = result.lastInsertRowid
-    run('UPDATE categories SET slug = ? WHERE id = ?', [slugify(name_en || name, newId), newId])
-    res.json({ id: newId, message: '创建成功' })
+    // Clean semantic slug without the numeric id suffix; only de-duplicate when
+    // the base is already taken (then -2, -3, ...).
+    const slug = nextUniqueCategorySlug(getOne, slugifyCategory(name_en || name))
+    run('UPDATE categories SET slug = ? WHERE id = ?', [slug, newId])
+    res.json({ id: newId, slug, message: '创建成功' })
   } catch (err) {
     res.status(500).json({ error: '分类创建失败：' + err.message })
   }
@@ -105,10 +105,24 @@ router.put('/:id', authMiddleware, upload.single('image'), compressUploads, (req
     const nextParentId = parent_id === undefined ? category.parent_id : parseInt(parent_id)
     const nextSortOrder = sort_order === undefined ? category.sort_order : parseInt(sort_order)
     const nextIsEnabled = is_enabled === undefined ? category.is_enabled : (parseInt(is_enabled) ? 1 : 0)
-    const updatedSlug = req.body.slug || category.slug || slugify(nextNameEn || nextName, id)
+    let updatedSlug = category.slug || nextUniqueCategorySlug(getOne, slugifyCategory(nextNameEn || nextName), id)
+    if (req.body.slug !== undefined && String(req.body.slug).trim() !== '') {
+      const requested = slugifyCategory(req.body.slug)
+      if (requested !== category.slug) {
+        const free = nextUniqueCategorySlug(getOne, requested, id)
+        if (free !== requested) {
+          return res.status(409).json({ error: `Slug "${requested}" 已被其他分类占用，请换一个` })
+        }
+        updatedSlug = requested
+      }
+    }
+    if (updatedSlug && category.slug && updatedSlug !== category.slug) {
+      // Keep old category URLs working with a permanent 301
+      saveSlugRedirect(run, 'category', category.slug, updatedSlug, 'category-slug-updated')
+    }
     run('UPDATE categories SET name = ?, name_en = ?, parent_id = ?, sort_order = ?, image = ?, slug = ?, is_enabled = ? WHERE id = ?',
       [nextName, nextNameEn, nextParentId, nextSortOrder, image, updatedSlug, nextIsEnabled, id])
-    res.json({ message: '更新成功' })
+    res.json({ message: '更新成功', slug: updatedSlug })
   } catch (err) {
     res.status(500).json({ error: '分类更新失败：' + err.message })
   }
@@ -129,6 +143,36 @@ router.delete('/:id', authMiddleware, (req, res) => {
 
   run('DELETE FROM categories WHERE id = ?', [id])
   res.json({ message: '删除成功' })
+})
+
+// One-off cleanup for legacy category slugs that still carry the numeric id
+// suffix (galvanized-steel-coil-1 → galvanized-steel-coil). Dry-run by default;
+// old URLs keep working through a 301 recorded in content_redirects.
+router.post('/normalize-slugs', authMiddleware, (req, res) => {
+  try {
+    const apply = req.body?.apply === true || req.body?.apply === 'true'
+    const categories = getAll('SELECT id, slug, name, name_en FROM categories ORDER BY id')
+    const results = []
+    let changed = 0
+    for (const cat of categories) {
+      const base = stripLegacyCategorySuffix(cat.slug)
+      if (!base) continue
+      const owner = getOne('SELECT id FROM categories WHERE slug = ? AND id != ?', [base, cat.id])
+      if (owner) {
+        results.push({ id: cat.id, from: cat.slug, to: base, skipped: 'base-slug-taken' })
+        continue
+      }
+      results.push({ id: cat.id, from: cat.slug, to: base, applied: apply })
+      if (apply) {
+        run('UPDATE categories SET slug = ? WHERE id = ?', [base, cat.id])
+        saveSlugRedirect(run, 'category', cat.slug, base, 'category-slug-normalized')
+        changed++
+      }
+    }
+    res.json({ applied: apply, changed, results })
+  } catch (e) {
+    res.status(500).json({ error: '分类 slug 规范化失败：' + e.message })
+  }
 })
 
 export default router

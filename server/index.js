@@ -1290,6 +1290,12 @@ ${contactLines.join('\n')}
             matchedRoute = true
             routeIndexableLangs = routeLangs('productCategory')
             const catSlug = prodCatMatch[1]
+            // Renamed / normalized category slugs: permanent 301 to the new slug
+            const catRedirect = getSlugRedirect(getOne, 'category', catSlug)
+            if (catRedirect) {
+              const qs = req.url.slice(req.path.length)
+              return res.redirect(301, `/${lang}/products/category/${catRedirect}${qs}`)
+            }
             const cat = getOne('SELECT * FROM categories WHERE slug = ?', [catSlug]) ||
                          getOne('SELECT * FROM categories WHERE lower(name_en) = ?', [catSlug.replace(/-/g, ' ')])
             if (cat && publicCategoryIds().has(cat.id)) {
