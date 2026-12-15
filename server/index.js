@@ -1595,7 +1595,7 @@ ${contactLines.join('\n')}
             }).join('')
             const dateHtml = priceEntry ? `<p class="daily-price-date"><time datetime="${esc(priceEntry.publish_date)}">${esc(priceEntry.publish_date)}</time></p>` : ''
             const termsHtml = priceEntry ? `<ul class="daily-price-terms"><li><strong>${esc(dpLabel('priceTradeTerms', 'TRADE TERMS'))}:</strong> ${esc(locPrice('trade_terms'))}</li><li><strong>${esc(dpLabel('pricePaymentTerm', 'PAYMENT TERM'))}:</strong> ${esc(locPrice('payment_term'))}</li><li><strong>${esc(dpLabel('priceValidity', 'PRICE VALIDITY'))}:</strong> ${esc(locPrice('price_validity'))}</li></ul>` : ''
-            ssrContent = `<section id="ssr-daily-price"><h1>${esc(fillTemplate(staticCopy.dailyPrice.h1, { company: companyNameTranslated }))}</h1><p>${esc(fillTemplate(staticCopy.dailyPrice.intro, { company: companyNameTranslated }))}</p>${dateHtml}${panelsHtml}${termsHtml}</section>`
+            ssrContent = `<section id="ssr-daily-price"><h1>${esc(ui('dailyPriceTitle', fillTemplate(staticCopy.dailyPrice.h1, { company: companyNameTranslated })))}</h1><p>${esc(ui('dailyPriceDesc', fillTemplate(staticCopy.dailyPrice.intro, { company: companyNameTranslated })))}</p>${dateHtml}${panelsHtml}${termsHtml}</section>`
           }
           // ── Homepage BreadcrumbList + WebSite schema + SSR content ──
           if (!subPath || subPath === '/') {

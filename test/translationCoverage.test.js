@@ -52,6 +52,14 @@ test('public daily-price API applies the collected panel translations', () => {
   assert.match(dailyPriceRoute, /panel\[prop\] = translated/)
 })
 
+test('daily-price SSR H1/intro use the translated UI labels', () => {
+  const serverIndex = read('../server/index.js')
+  const uiText = read('../server/services/uiText.js')
+  assert.match(serverIndex, /ssr-daily-price"><h1>\$\{esc\(ui\('dailyPriceTitle',/)
+  assert.match(serverIndex, /<\/h1><p>\$\{esc\(ui\('dailyPriceDesc',/)
+  assert.match(uiText, /translations\?\.daily_price_static\?\.\[key\]/)
+})
+
 test('full-site AI translation scopes include the modified areas and the external API can start a job', () => {
   // PAGES keys used by the admin full-site translation + external scopes endpoint
   for (const scope of ['ui_texts_static', 'futures', 'daily_price', 'ral_colors', 'roofing_profiles', 'roofing_categories']) {

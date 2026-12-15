@@ -3,6 +3,7 @@ export function resolveUiText(translations, key, fallback = '') {
   return translations?.ui_text_static?.[key]
     || translations?.futures_static?.[key]
     || translations?.chat_ui_text_static?.[key]
+    || translations?.daily_price_static?.[key]
     || fallback
     || ''
 }
