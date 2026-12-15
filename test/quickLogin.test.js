@@ -47,7 +47,15 @@ test('WeCom notification links embed the auto-login token and the guard exchange
   assert.match(router, /to\.query\.k/)
   assert.match(router, /\/api\/chat\/quick-login/)
   assert.match(router, /localStorage\.setItem\('token', data\.token\)/)
-  assert.match(router, /delete query\.k/)
+  // The credential is stripped from the address bar without a navigation
+  assert.match(router, /searchParams\.delete\('k'\)/)
+  assert.match(router, /history\.replaceState/)
+
+  const mobileChat = fs.readFileSync('src/views/admin/MobileChat.vue', 'utf8')
+  // Opens the conversation on mount AND on later query changes
+  assert.match(mobileChat, /watch\(\(\) => route\.query\.visitor_id, openVisitorFromRoute\)/)
+  assert.match(mobileChat, /await openVisitorFromRoute\(\)/)
+  assert.match(mobileChat, /stripQuickLoginParam/)
 
   const settings = fs.readFileSync('src/views/admin/ChatSettings.vue', 'utf8')
   assert.match(settings, /rotateQuickLogin/)

@@ -27,7 +27,7 @@ function processNotification(visitor_id, clientIp, content, resolvedCountry = nu
       // WeCom notification goes straight to the reply page without a password.
       const quickToken = issueQuickLoginToken()
       const chatLink = `https://www.sunseasteel.com/admin/mobile-chat?visitor_id=${encodeURIComponent(visitor_id)}&k=${encodeURIComponent(quickToken)}`
-      const markdownContent = `💬 **新客服会话通知**\n\n有新访客在官网上发起咨询：\n- **访客ID:** \`${visitor_id}\`\n- **IP地址:** \`${cleanIp}\` (${locationStr})\n- **咨询内容:** ${content}\n\n[👉 点击进入后台回复](${chatLink})`
+      const markdownContent = `💬 **新客服会话通知**\n\n有新访客在官网上发起咨询：\n- **访客ID:** \`${visitor_id}\`\n- **IP地址:** \`${cleanIp || '未知'}\` (${locationStr})\n- **咨询内容:** ${content}\n\n[👉 点击进入后台回复](${chatLink})`
       
       try {
         sendWeChatNotification('chat', markdownContent)
@@ -52,7 +52,7 @@ function processNotification(visitor_id, clientIp, content, resolvedCountry = nu
               <p>有新访客在官网上发起咨询：</p>
               <div style="margin:16px 0;padding:16px;background:#fff;border-radius:8px;border:1px solid #e2e8f0">
                 <p style="color:#64748b;margin:0 0 8px;font-size:13px"><strong>访客ID:</strong> ${visitor_id}</p>
-                <p style="color:#64748b;margin:0 0 8px;font-size:13px"><strong>IP地址:</strong> ${cleanIp}</p>
+                <p style="color:#64748b;margin:0 0 8px;font-size:13px"><strong>IP地址:</strong> ${cleanIp || '未知'}</p>
                 <p style="color:#64748b;margin:0 0 8px;font-size:13px"><strong>地理位置:</strong> ${cachedCountry || '未知'}</p>
                 <p style="color:#64748b;margin:0 0 8px;font-size:13px"><strong>发送时间(北京):</strong> ${new Date().toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false })}</p>
                 <p style="margin:0;line-height:1.6;font-size:15px;color:#1e293b"><strong>最新内容：</strong>${content}</p>

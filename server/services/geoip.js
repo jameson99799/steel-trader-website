@@ -90,8 +90,21 @@ function isPrivateIpv6(ip) {
 }
 
 export function getClientIp(req) {
-  const normalized = normalizeIp(req?.ip)
-  return normalized && isPublicIp(normalized) ? normalized : null
+  // Behind Cloudflare → Nginx → Node, req.ip is a proxy address (and with
+  // trust proxy=1 it can resolve to Cloudflare's IP, showing the wrong
+  // country). Prefer the headers each hop sets, in order of specificity:
+  //   CF-Connecting-IP  → the real visitor IP (set by Cloudflare)
+  //   X-Real-IP         → set by Nginx ($remote_addr)
+  //   req.ip            → Express's trust-proxy resolution (last resort)
+  const header = (name) => {
+    const value = req?.headers?.[name]
+    return Array.isArray(value) ? value[0] : value
+  }
+  for (const raw of [header('cf-connecting-ip'), header('x-real-ip'), req?.ip]) {
+    const normalized = normalizeIp(raw)
+    if (normalized && isPublicIp(normalized)) return normalized
+  }
+  return null
 }
 
 export function isPublicIp(ip) {

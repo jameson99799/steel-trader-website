@@ -184,7 +184,9 @@ router.beforeEach(async (to, from, next) => {
   // Auth check for admin routes
   if (to.matched.some(record => record.meta.requiresAuth)) {
     // Auto-login link from a WeCom notification: exchange the signed `k`
-    // token for an admin session, then continue to the same page without it.
+    // token for an admin session, then continue to the SAME page (no second
+    // navigation — a redirect can drop the visitor_id and leave the page idle).
+    // The page strips `k` from the URL after it mounts.
     if (to.query.k) {
       try {
         const res = await fetch('/api/chat/quick-login', {
@@ -195,9 +197,13 @@ router.beforeEach(async (to, from, next) => {
         if (res.ok) {
           const data = await res.json()
           localStorage.setItem('token', data.token)
-          const query = { ...to.query }
-          delete query.k
-          return next({ path: to.path, query, replace: true })
+          // Drop `k` from the address bar without a navigation, so the
+          // credential link isn't left in history or copied by mistake.
+          try {
+            const clean = new URL(window.location.href)
+            clean.searchParams.delete('k')
+            window.history.replaceState(window.history.state, '', clean.pathname + clean.search + clean.hash)
+          } catch (e) { /* non-browser env */ }
         }
       } catch (e) { /* exchange failed → normal login flow below */ }
     }

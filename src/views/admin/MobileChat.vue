@@ -587,18 +587,36 @@ const translateBubble = async (msg) => {
   translatingBubbleId.value = null
 }
 
+// Strip the auto-login token from the address bar once the router guard has
+// exchanged it for a session (keeps the link out of history/screenshots).
+const stripQuickLoginParam = () => {
+  if (!route.query.k) return
+  const query = { ...route.query }
+  delete query.k
+  router.replace({ path: route.path, query })
+}
+
+// Open the conversation referenced by ?visitor_id=… . Runs on mount and on
+// every later query change, so the chat console opens on the first tap of a
+// WeCom notification link (no back-and-tap-again needed).
+const openVisitorFromRoute = async () => {
+  const visitorIdParam = route.query.visitor_id
+  if (!visitorIdParam || visitorIdParam === activeVisitorId.value) return
+  activeVisitorId.value = visitorIdParam
+  await fetchActiveMessages()
+  scrollToBottom()
+}
+
+watch(() => route.query.visitor_id, openVisitorFromRoute)
+
 // Lifecycle Hooks & Polling
 onMounted(async () => {
+  stripQuickLoginParam()
   await fetchVisitors()
   await fetchAiSettings()
-  
+
   // Auto load active chat room if visitor_id query param exists
-  const visitorIdParam = route.query.visitor_id
-  if (visitorIdParam) {
-    activeVisitorId.value = visitorIdParam
-    await fetchActiveMessages()
-    scrollToBottom()
-  }
+  await openVisitorFromRoute()
 
   // Poll for new messages every 3 seconds
   pollTimer = setInterval(async () => {

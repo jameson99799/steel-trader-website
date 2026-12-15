@@ -6,6 +6,25 @@ test('uses req.ip instead of a forged forwarded header', () => {
   assert.equal(getClientIp({ ip: '8.8.8.8', headers: { 'x-forwarded-for': '1.1.1.1' } }), '8.8.8.8')
 })
 
+test('prefers the real visitor IP headers set by Cloudflare / Nginx', () => {
+  // Cloudflare sets cf-connecting-ip; with trust proxy=1 req.ip is a proxy IP.
+  assert.equal(
+    getClientIp({ ip: '172.70.1.1', headers: { 'cf-connecting-ip': '1.1.1.1' } }),
+    '1.1.1.1'
+  )
+  // Nginx sets x-real-ip when Cloudflare's header is absent
+  assert.equal(getClientIp({ ip: '127.0.0.1', headers: { 'x-real-ip': '9.9.9.9' } }), '9.9.9.9')
+  // Private/proxy values in headers are skipped, req.ip is the last resort
+  assert.equal(
+    getClientIp({ ip: '8.8.4.4', headers: { 'cf-connecting-ip': '10.0.0.5', 'x-real-ip': '192.168.1.1' } }),
+    '8.8.4.4'
+  )
+  // IPv6 visitor IP from the header is normalized, not rejected
+  assert.equal(getClientIp({ headers: { 'cf-connecting-ip': '2001:4860:4860::8888' } }), '2001:4860:4860::8888')
+  // Nothing usable → null
+  assert.equal(getClientIp({ ip: '127.0.0.1', headers: {} }), null)
+})
+
 test('rejects private addresses and supports public IPv6', () => {
   assert.equal(isPublicIp('10.0.0.1'), false)
   assert.equal(isPublicIp('2001:4860:4860::8888'), true)
