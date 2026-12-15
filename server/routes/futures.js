@@ -1,6 +1,7 @@
 import { Router } from 'express'
 import { getAll, getOne, run } from '../db.js'
 import { authMiddleware } from '../middleware/auth.js'
+import { normalizePreviewDays } from '../../shared/futuresPreview.js'
 
 const router = Router()
 
@@ -381,8 +382,8 @@ router.get('/list-data', (req, res) => {
         Object.assign(item, transMap[item.id])
       }
     }
-    const settings = getOne('SELECT preview_days FROM futures_settings WHERE id = 1') || { preview_days: 10 }
-    const previewDays = settings.preview_days
+    const settings = getOne('SELECT preview_days FROM futures_settings WHERE id = 1') || {}
+    const previewDays = normalizePreviewDays(settings.preview_days)
 
     const results = list.map(item => {
       let realtime = CACHE.realtime[item.symbol] || null
@@ -440,13 +441,13 @@ router.get('/list-data', (req, res) => {
 
 // ── Admin: Settings ────────────────────────────────────────────────────────
 router.get('/settings', (req, res) => {
-  const settings = getOne('SELECT preview_days FROM futures_settings WHERE id = 1') || { preview_days: 10 }
-  res.json(settings)
+  const settings = getOne('SELECT preview_days FROM futures_settings WHERE id = 1') || {}
+  res.json({ preview_days: normalizePreviewDays(settings.preview_days) })
 })
 
 router.put('/settings', authMiddleware, (req, res) => {
   const { preview_days } = req.body
-  run('UPDATE futures_settings SET preview_days = ? WHERE id = 1', [preview_days || 10])
+  run('UPDATE futures_settings SET preview_days = ? WHERE id = 1', [normalizePreviewDays(preview_days)])
   res.json({ success: true })
 })
 

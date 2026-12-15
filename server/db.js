@@ -1850,13 +1850,17 @@ Requirements:
   db.exec(`
     CREATE TABLE IF NOT EXISTS futures_settings (
       id INTEGER PRIMARY KEY DEFAULT 1,
-      preview_days INTEGER DEFAULT 10
+      preview_days INTEGER DEFAULT 30
     )
   `)
   try {
     const fsRow = db.prepare('SELECT id FROM futures_settings WHERE id = 1').get()
     if (!fsRow) {
-      db.prepare('INSERT INTO futures_settings (id, preview_days) VALUES (1, 10)').run()
+      db.prepare('INSERT INTO futures_settings (id, preview_days) VALUES (1, 30)').run()
+    } else {
+      // One-time migration: older installs stored the legacy 10/15-day preview
+      // window. The public table now defaults to 30 days ("Trend (30 Days)").
+      db.prepare('UPDATE futures_settings SET preview_days = 30 WHERE id = 1 AND preview_days IN (10, 15)').run()
     }
   } catch(e) {}
 

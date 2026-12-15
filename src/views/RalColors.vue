@@ -73,21 +73,8 @@
       </div>
     </div>
 
-    <!-- Detail Lightbox -->
-    <transition name="fade">
-      <div v-if="detail" class="lightbox" @click.self="closeDetail">
-        <div class="lightbox-card">
-          <button class="lb-close" @click="closeDetail">✕</button>
-          <!-- Color swatch: 80% of card height -->
-          <div class="lb-swatch" :style="{ background: detail.hex }"></div>
-          <!-- Info: only RAL code + localized name -->
-          <div class="lb-body">
-            <p class="lb-code">RAL {{ detail.code }}</p>
-            <p class="lb-name">{{ detail.name }}</p>
-          </div>
-        </div>
-      </div>
-    </transition>
+    <!-- Detail Lightbox (shared with RAL picker & roofing profiles) -->
+    <RalColorLightbox :color="detail" @close="closeDetail" />
 
   </div>
 </template>
@@ -95,7 +82,8 @@
 <script setup>
 import { ref, onMounted, onUnmounted, watch } from 'vue'
 import { useLang } from '../composables/useLang'
-import api from '../api'
+import { useRalColors } from '../composables/useRalColors'
+import RalColorLightbox from '../components/RalColorLightbox.vue'
 
 const { lang, t, langPath } = useLang()
 
@@ -106,9 +94,8 @@ defineProps({
   }
 })
 
-const colors   = ref([])
+const { colors, loading, load } = useRalColors()
 const filtered = ref([])
-const loading  = ref(true)
 const searchQuery = ref('')
 const detail   = ref(null)
 
@@ -147,57 +134,30 @@ function filterColors() {
 
 function openDetail(color) {
   detail.value = color
-  document.body.style.overflow = 'hidden'
 }
 
 function closeDetail() {
   detail.value = null
-  document.body.style.overflow = ''
-}
-
-function onKey(e) {
-  if (e.key === 'Escape') closeDetail()
 }
 
 const loadData = async () => {
   try {
-    colors.value = await api.getRalColors()
-    
-    // Normalize the current query if it exists
-    let rawQ = (searchQuery.value || '').trim().toLowerCase()
-    let codeQ = rawQ
-    if (codeQ.startsWith('ral')) {
-      codeQ = codeQ.replace(/^ral[\s-]?/, '')
-    }
-
-    // Re-filter with new data
-    filtered.value = colors.value.filter(c => {
-      if (rawQ === 'ral' || !rawQ) return true
-      const code = (c.code || '').toLowerCase()
-      const nZ = (c.name_zh || '').toLowerCase()
-      const nE = (c.name_en || '').toLowerCase()
-      const nLoc = (c.name || '').toLowerCase()
-      return code.includes(codeQ) || nZ.includes(rawQ) || nE.includes(rawQ) || nLoc.includes(rawQ)
-    })
+    await load({ lang: lang.value, force: true })
+    filterColors()
   } catch (e) {
     console.error(e)
-  } finally {
-    loading.value = false
   }
 }
 
 watch(lang, () => {
-  loading.value = true
   loadData()
 })
 
 onMounted(() => {
-  window.addEventListener('keydown', onKey)
   loadData()
 })
 
 onUnmounted(() => {
-  window.removeEventListener('keydown', onKey)
   // Always restore scroll when leaving page
   document.body.style.overflow = ''
 })
@@ -318,73 +278,9 @@ onUnmounted(() => {
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 
-/* ── Lightbox ── */
-.fade-enter-active, .fade-leave-active { transition: opacity .2s; }
-.fade-enter-from, .fade-leave-to { opacity: 0; }
-
-.lightbox {
-  position: fixed; inset: 0; z-index: 9000;
-  background: rgba(0,0,0,.65); backdrop-filter: blur(6px);
-  display: flex; align-items: center; justify-content: center;
-  padding: 24px;
-}
-
-.lightbox-card {
-  background: #fff; border-radius: 20px;
-  width: 100%; max-width: 640px;
-  overflow: hidden; position: relative;
-  box-shadow: 0 40px 100px rgba(0,0,0,.45);
-  animation: slideUp .2s ease;
-  /* Total height: swatch 80% + info 20% */
-  display: flex; flex-direction: column;
-}
-@keyframes slideUp {
-  from { transform: translateY(20px); opacity: 0; }
-  to   { transform: translateY(0);    opacity: 1; }
-}
-
-.lb-close {
-  position: absolute; top: 14px; right: 14px; z-index: 10;
-  width: 36px; height: 36px; border-radius: 50%;
-  border: none; background: rgba(0,0,0,.35);
-  color: #fff; font-size: 16px; cursor: pointer;
-  display: flex; align-items: center; justify-content: center;
-  transition: background .15s;
-}
-.lb-close:hover { background: rgba(0,0,0,.55); }
-
-/* Swatch: 80% of the card */
-.lb-swatch {
-  flex: 4;          /* ratio 4:1 with lb-body */
-  min-height: 320px;
-}
-
-/* Info: 20% of the card — only code + name */
-.lb-body {
-  flex: 1;
-  min-height: 80px;
-  display: flex; flex-direction: column;
-  align-items: center; justify-content: center;
-  padding: 14px 24px;
-  background: #fff;
-  border-top: 1px solid #f0f0f0;
-  gap: 4px;
-}
-.lb-code {
-  font-size: 15px; font-weight: 700;
-  color: #374151; margin: 0;
-  letter-spacing: .5px;
-}
-.lb-name {
-  font-size: 18px; font-weight: 700;
-  color: #111827; margin: 0;
-}
-
 /* Responsive */
 @media (max-width: 640px) {
   .color-grid { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 10px; }
   .chip-swatch { height: 80px; }
-  .lightbox-card { max-width: 100%; border-radius: 14px; }
-  .lb-swatch { min-height: 220px; }
 }
 </style>

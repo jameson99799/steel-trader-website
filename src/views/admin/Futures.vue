@@ -16,7 +16,7 @@
           {{ savingSettings ? '保存中...' : '保存设置' }}
         </button>
       </div>
-      <p class="hint">例如设置 15，前台列表就会显示为“走势图 (15日)”，并读取最近 15 天的数据绘制K线。</p>
+      <p class="hint">例如设置 30，前台列表就会显示为“走势图 (30日)”，并读取最近 30 天的数据绘制K线（默认 30 天）。</p>
     </div>
 
     <!-- Search & Add -->
@@ -122,7 +122,7 @@ const toast = ref({ show: false, type: 'success', msg: '' })
 let searchTimer = null
 let dragIndex = ref(null)
 
-const settings = ref({ preview_days: 10 })
+const settings = ref({ preview_days: 30 })
 const savingSettings = ref(false)
 
 function showToast(msg, type = 'success') {
@@ -139,7 +139,7 @@ async function loadList() {
   try {
     const [listData, settingsData] = await Promise.all([
       api.getFuturesList(),
-      api.getFuturesSettings().catch(() => ({ preview_days: 10 }))
+      api.getFuturesSettings().catch(() => ({ preview_days: 30 }))
     ])
     watchlist.value = listData
     if (settingsData && settingsData.preview_days) {

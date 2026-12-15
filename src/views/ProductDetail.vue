@@ -81,6 +81,19 @@
               <div class="product-meta">
                 <span class="product-id">ID: {{ product.id }}</span>
               </div>
+              <!-- PPGI / PPGL only: shared RAL color picker (data + lightbox reuse the RAL chart) -->
+              <div class="product-ral" v-if="isPaintedProduct">
+                <label class="product-ral-label">{{ t('ralColorControl') }}</label>
+                <RalColorPicker
+                  v-model="ralInput"
+                  placeholder="e.g. RAL 9016"
+                  :aria-label="localizedValue(product, 'name') + ' RAL color'"
+                />
+                <router-link :to="langPath('/news/ral-colors')" class="product-ral-link">
+                  {{ t('ralColorChart') }}
+                  <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M7.293 14.707a1 1 0 010-1.414L10.586 10 7.293 6.707a1 1 0 011.414-1.414l4 4a1 1 0 010 1.414l-4 4a1 1 0 01-1.414 0z" clip-rule="evenodd"/></svg>
+                </router-link>
+              </div>
             </div>
             
             <div class="product-sections">
@@ -311,6 +324,7 @@ import { sanitizeRichHtml } from '../utils/sanitizeHtml.js'
 import InquiryModal from '../components/InquiryModal.vue'
 import ProductReviews from '../components/ProductReviews.vue'
 import LazyVideo from '../components/LazyVideo.vue'
+import RalColorPicker from '../components/RalColorPicker.vue'
 import {
   buildReviewSchemaParts,
   isMatchingProductReviewContext
@@ -322,6 +336,7 @@ const { lang, t, localizedValue, localizedHtml, langPath } = useLang()
 const product = ref(null)
 const currentImage = ref('')
 const showInquiry = ref(false)
+const ralInput = ref('')
 const company = ref(typeof window !== 'undefined' ? window.__INITIAL_STATE__?.company || null : null)
 const pageTexts = ref(typeof window !== 'undefined' ? window.__INITIAL_STATE__?.pageTexts || null : null)
 const lightboxImg = ref(null)
@@ -378,6 +393,23 @@ const layoutColumns = computed(() =>
 const images = computed(() => {
   if (!product.value?.images) return []
   return product.value.images.split(',').filter(Boolean)
+})
+
+// Pre-painted (PPGI / PPGL) products can be ordered in any RAL color.
+const isPaintedProduct = computed(() => {
+  const p = product.value
+  if (!p) return false
+  const hay = [
+    p.slug,
+    p.name,
+    p.name_en,
+    p.category_name,
+    p.category_name_en,
+    p.category_slug,
+    p.category
+  ].filter(Boolean).join(' ').toLowerCase()
+  if (!hay) return false
+  return /ppgi|ppgl|prepainted|pre-painted|color[\s-]?coated|colour[\s-]?coated|\bral\b/.test(hay) || /彩涂/.test(hay)
 })
 
 const specs = computed(() => {
@@ -760,6 +792,7 @@ async function loadProductPage({ hydrate = false } = {}) {
   reviewRequestToken += 1
   publicReviews.value = emptyPublicReviews()
   relatedProducts.value = []
+  ralInput.value = ''
   document.getElementById('product-jsonld')?.remove()
 
   try {
@@ -1144,6 +1177,36 @@ watch([() => route.params.slug, lang], () => loadProductPage())
   padding: 4px 12px;
   border-radius: var(--radius);
 }
+
+.product-ral {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: var(--spacing-sm, 10px);
+  padding: 10px 12px;
+  border: 1px solid var(--border, #e5e7eb);
+  border-radius: 10px;
+  background: #f8fafc;
+}
+.product-ral-label {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-secondary, #475569);
+  white-space: nowrap;
+}
+.product-ral-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--primary, #2563eb);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.product-ral-link:hover { text-decoration: underline; }
+.product-ral-link svg { width: 14px; height: 14px; }
 
 .product-sections {
   padding: var(--spacing-md);

@@ -176,26 +176,17 @@
     </div>
   </div>
 
-  <!-- Color Detail Lightbox -->
-  <transition name="fade">
-    <div v-if="activeColorLightbox" class="lightbox" @click.self="activeColorLightbox = null">
-      <div class="lightbox-card">
-        <button class="lb-close" @click="activeColorLightbox = null">✕</button>
-        <div class="lb-swatch" :style="{ background: activeColorLightbox.hex }"></div>
-        <div class="lb-body">
-          <p class="lb-code">{{ activeColorLightbox.code }}</p>
-          <p class="lb-name">{{ activeColorLightbox.name }}</p>
-        </div>
-      </div>
-    </div>
-  </transition>
+  <!-- Color Detail Lightbox (shared with RAL color chart & picker) -->
+  <RalColorLightbox :color="activeColorLightbox" @close="activeColorLightbox = null" />
 </template>
 
 <script setup>
 import { ref, computed, onMounted, watch } from 'vue'
 import RoofingProfileGenerator from '../components/RoofingProfileGenerator.vue'
 import RoofingSheet3D from '../components/RoofingSheet3D.vue'
+import RalColorLightbox from '../components/RalColorLightbox.vue'
 import { useLang } from '../composables/useLang'
+import { findRalColor, isLightColor, resolveRalDisplay } from '../utils/ralColors'
 import api from '../api'
 
 const { lang, t, localizedValue, langPath } = useLang()
@@ -310,12 +301,7 @@ const updateProfileColor = (profile) => {
     profile.color = code
     return
   }
-  const normalizedInput = String(code).toUpperCase().replace(/[^A-Z0-9]/g, '').replace('RAL', '')
-  const ralObj = ralColors.value.find(r => {
-    if (!r.code) return false
-    const rCode = String(r.code).toUpperCase().replace(/[^A-Z0-9]/g, '').replace('RAL', '')
-    return rCode === normalizedInput
-  })
+  const ralObj = findRalColor(ralColors.value, code)
   if (ralObj) {
     profile.current_color = ralObj.hex
     profile.color = ralObj.hex
@@ -325,30 +311,15 @@ const updateProfileColor = (profile) => {
 const activeColorLightbox = ref(null)
 
 const openColorModal = (profile) => {
-  let code = profile.ral_input ? profile.ral_input.replace(/[^0-9]/g, '') : ''
-  let ralObj = null
-  
-  if (code) {
-    ralObj = ralColors.value.find(r => r.code === code)
-  } else {
-    // If no RAL input, try matching the hex color to a RAL color
-    ralObj = ralColors.value.find(r => r.hex.toLowerCase() === String(profile.current_color || '').toLowerCase())
-  }
-  
+  const display = resolveRalDisplay(ralColors.value, profile.ral_input || profile.current_color, {
+    fallbackHex: profile.current_color || '#1e40af',
+    customName: t('colorCustom')
+  })
   activeColorLightbox.value = {
-    hex: profile.current_color || '#1e40af',
-    code: ralObj ? `RAL ${ralObj.code}` : (profile.ral_input || t('colorStandard')),
-    name: ralObj ? ralObj.name : t('colorCustom')
+    hex: display.hex || profile.current_color || '#1e40af',
+    code: display.code || profile.ral_input || t('colorStandard'),
+    name: display.name || t('colorCustom')
   }
-}
-
-const isLightColor = (hex) => {
-  if (!hex) return false
-  const r = parseInt(hex.slice(1,3), 16)
-  const g = parseInt(hex.slice(3,5), 16)
-  const b = parseInt(hex.slice(5,7), 16)
-  const yiq = ((r*299)+(g*587)+(b*114))/1000
-  return yiq >= 128
 }
 
 const loadData = async () => {
@@ -583,60 +554,11 @@ onMounted(loadData)
   .sheet-title-bar { flex-direction: column; gap: 12px; align-items: flex-start; }
 }
 
-/* ── Lightbox (RAL Color) ── */
-.fade-enter-active, .fade-leave-active { transition: opacity .2s; }
-.fade-enter-from, .fade-leave-to { opacity: 0; }
-
-.lightbox {
-  position: fixed; inset: 0; z-index: 9000;
-  background: rgba(0,0,0,.65); backdrop-filter: blur(6px);
-  display: flex; align-items: center; justify-content: center;
-  padding: 24px;
-}
-
-.lightbox-card {
-  background: #fff; border-radius: 20px;
-  width: 100%; max-width: 640px;
-  overflow: hidden; position: relative;
-  box-shadow: 0 40px 100px rgba(0,0,0,.45);
-  animation: slideUp .2s ease;
-  display: flex; flex-direction: column;
-}
-@keyframes slideUp {
-  from { transform: translateY(20px); opacity: 0; }
-  to   { transform: translateY(0);    opacity: 1; }
-}
-
-.lb-close {
-  position: absolute; top: 14px; right: 14px; z-index: 10;
-  width: 36px; height: 36px; border-radius: 50%;
-  border: none; background: rgba(0,0,0,.35);
-  color: #fff; font-size: 16px; cursor: pointer;
-  display: flex; align-items: center; justify-content: center;
-  transition: background .15s;
-}
-.lb-close:hover { background: rgba(0,0,0,.55); }
-
-.lb-swatch {
-  flex: 4; min-height: 320px;
-}
-
-.lb-body {
-  flex: 1; min-height: 80px;
-  display: flex; flex-direction: column;
-  align-items: center; justify-content: center;
-  padding: 14px 24px;
-  background: #fff; border-top: 1px solid #f0f0f0; gap: 4px;
-}
-.lb-code {
-  font-size: 15px; font-weight: 700; color: #374151; margin: 0; letter-spacing: .5px;
-}
-.lb-name {
-  font-size: 18px; font-weight: 700; color: #111827; margin: 0;
-}
-
-@media (max-width: 640px) {
-  .lightbox-card { max-width: 100%; border-radius: 14px; }
-  .lb-swatch { min-height: 220px; }
+/* Responsive */
+@media (max-width: 900px) {
+  .sheet-middle { grid-template-columns: 1fr; gap: 16px; }
+  .sheet-bottom { grid-template-columns: 1fr; }
+  .bottom-left { border-right: none; border-bottom: 1px solid #e2e8f0; }
+  .sheet-title-bar { flex-direction: column; gap: 12px; align-items: flex-start; }
 }
 </style>

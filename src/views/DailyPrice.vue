@@ -22,6 +22,13 @@
               <strong>{{ field.label }}:</strong>
               <span>{{ field.value }}</span>
             </li>
+            <li v-if="isPaintedPanel(panel)" class="panel-ral">
+              <strong>{{ t('ralColorControl') }}:</strong>
+              <RalColorPicker
+                v-model="ralInputs[panel.key]"
+                :aria-label="panel.productName + ' RAL color'"
+              />
+            </li>
           </ul>
           <div class="panel-table-wrap">
             <table class="price-table">
@@ -70,6 +77,7 @@ import { ref, reactive, computed, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import api from '../api'
 import { useLang } from '../composables/useLang'
+import RalColorPicker from '../components/RalColorPicker.vue'
 import { computePanelRowPrice, globalSurcharges } from '../../shared/dailyPriceCalc.js'
 
 const route = useRoute()
@@ -79,9 +87,18 @@ const entry = ref(null)
 const dates = ref([])
 const loading = ref(true)
 const highlighted = reactive({})
+const ralInputs = reactive({})
 
 const visiblePanels = computed(() => (entry.value?.panels || []).filter(p => p.visible))
 const surchargeSum = computed(() => globalSurcharges(entry.value))
+
+// PPGI / PPGL (pre-painted) panels get the shared RAL color picker.
+function isPaintedPanel(panel) {
+  const key = String(panel?.key || '').toLowerCase()
+  if (key === 'ppgi' || key === 'ppgl') return true
+  const name = String(panel?.productName || '').toLowerCase()
+  return /ppgi|ppgl|prepainted|pre-painted|color[\s-]?coated|colour[\s-]?coated|彩涂/.test(name)
+}
 
 const FIELD_LABEL_KEYS = {
   grade: 'priceFieldGrade',
@@ -121,7 +138,13 @@ async function loadDate(date) {
   loading.value = true
   try {
     const data = date ? await api.getDailyPriceByDate(date) : await api.getDailyPriceLatest()
-    if (data) { entry.value = data; Object.keys(highlighted).forEach(k => delete highlighted[k]) }
+    if (data) {
+      entry.value = data
+      Object.keys(highlighted).forEach(k => delete highlighted[k])
+      ;(data.panels || []).forEach(p => {
+        if (isPaintedPanel(p) && !(p.key in ralInputs)) ralInputs[p.key] = ''
+      })
+    }
     else if (!date) entry.value = null
   } catch (e) {
     if (date) entry.value = await api.getDailyPriceLatest().catch(() => null)
@@ -151,6 +174,8 @@ onMounted(() => {
 .panel-product { font-size: 16px; font-weight: 800; letter-spacing: .02em; margin: 0 0 12px; line-height: 1.4; }
 .panel-info { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 4px; font-size: 14px; }
 .panel-info strong { color: var(--crm-text-2, #64748b); font-size: 12px; letter-spacing: .05em; }
+.panel-ral { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 2px; }
+.panel-ral > strong { flex: 0 0 auto; }
 
 .panel-table-wrap { overflow-x: auto; }
 .price-table { width: 100%; border-collapse: collapse; font-size: 14px; }

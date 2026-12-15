@@ -144,6 +144,7 @@
 import { ref, onMounted, onUnmounted, nextTick, computed } from 'vue'
 import { useLang } from '../composables/useLang'
 import api from '../api'
+import { normalizePreviewDays, DEFAULT_PREVIEW_DAYS } from '../../shared/futuresPreview.js'
 import * as echarts from 'echarts/core'
 import { CandlestickChart, LineChart } from 'echarts/charts'
 import {
@@ -183,7 +184,7 @@ const currentRealtime = computed(() => {
 const activeDays = ref('minline') // 'minline', 60, 100, 9999
 const klineLoading = ref(false)
 const klineChartRef = ref(null)
-const previewDays = ref(10)
+const previewDays = ref(DEFAULT_PREVIEW_DAYS)
 let klineChartInstance = null
 let klineDataCache = []
 let categoryData = []
@@ -224,10 +225,10 @@ async function loadAll() {
   try {
     const [data, settings] = await Promise.all([
       api.getFuturesListData(),
-      api.getFuturesSettings().catch(() => ({ preview_days: 10 }))
+      api.getFuturesSettings().catch(() => ({ preview_days: DEFAULT_PREVIEW_DAYS }))
     ])
     futuresList.value = data || []
-    previewDays.value = settings.preview_days || 10
+    previewDays.value = normalizePreviewDays(settings.preview_days)
     loading.value = false
     
     nextTick(() => {
@@ -322,7 +323,7 @@ function renderTrendChart(item) {
   chart.setOption(option)
 }
 
-// Render Mini Kline Chart (30-day preview)
+// Render Mini Kline Chart (daily preview window, defaults to 30 days)
 function renderMiniKlineChart(item) {
   if (!item.kline || item.kline.length === 0) return
   const el = document.getElementById('mini-kline-' + item.symbol)
@@ -333,21 +334,33 @@ function renderMiniKlineChart(item) {
   const data = item.kline
   const categoryData = []
   const values = []
+  let minLow = Infinity
+  let maxHigh = -Infinity
   
   data.forEach(d => {
+    const open = +d.o, close = +d.c, low = +d.l, high = +d.h
     categoryData.push(d.d)
-    values.push([+d.o, +d.c, +d.l, +d.h])
+    values.push([open, close, low, high])
+    if (Number.isFinite(low) && low < minLow) minLow = low
+    if (Number.isFinite(high) && high > maxHigh) maxHigh = high
   })
+
+  // Keep a little breathing room above/below the candles so wicks never clip.
+  const range = maxHigh - minLow || Math.abs(maxHigh) * 0.01 || 1
+  const pad = range * 0.08
+  const yMin = Number.isFinite(minLow) ? minLow - pad : undefined
+  const yMax = Number.isFinite(maxHigh) ? maxHigh + pad : undefined
 
   const option = {
     animation: false,
-    grid: { left: 0, right: 0, top: 5, bottom: 5 },
-    xAxis: { type: 'category', data: categoryData, show: false },
-    yAxis: { type: 'value', show: false, min: 'dataMin', max: 'dataMax' },
+    grid: { left: 0, right: 0, top: 6, bottom: 6 },
+    xAxis: { type: 'category', data: categoryData, show: false, boundaryGap: true },
+    yAxis: { type: 'value', show: false, min: yMin, max: yMax },
     series: [
       {
         type: 'candlestick',
         data: values,
+        barMaxWidth: 7,
         itemStyle: {
           color: '#ef232a', color0: '#14b143',
           borderColor: '#ef232a', borderColor0: '#14b143'
@@ -799,24 +812,32 @@ function renderKlineChart() {
   })
 }
 
+function handleResize() {
+  if (klineChartInstance) klineChartInstance.resize()
+  futuresList.value.forEach(item => {
+    const el1 = document.getElementById('trend-' + item.symbol)
+    if (el1) echarts.getInstanceByDom(el1)?.resize()
+    const el2 = document.getElementById('mini-kline-' + item.symbol)
+    if (el2) echarts.getInstanceByDom(el2)?.resize()
+  })
+}
+
 onMounted(() => {
   loadAll()
   refreshTimer = setInterval(loadAll, 2500)
-  
-  window.addEventListener('resize', () => {
-    if (klineChartInstance) klineChartInstance.resize()
-    futuresList.value.forEach(item => {
-      const el1 = document.getElementById('trend-' + item.symbol)
-      if (el1) echarts.getInstanceByDom(el1)?.resize()
-      const el2 = document.getElementById('mini-kline-' + item.symbol)
-      if (el2) echarts.getInstanceByDom(el2)?.resize()
-    })
-  })
+  window.addEventListener('resize', handleResize)
 })
 
 onUnmounted(() => {
   if (refreshTimer) clearInterval(refreshTimer)
+  window.removeEventListener('resize', handleResize)
   if (klineChartInstance) klineChartInstance.dispose()
+  futuresList.value.forEach(item => {
+    const el1 = document.getElementById('trend-' + item.symbol)
+    if (el1) echarts.getInstanceByDom(el1)?.dispose()
+    const el2 = document.getElementById('mini-kline-' + item.symbol)
+    if (el2) echarts.getInstanceByDom(el2)?.dispose()
+  })
 })
 </script>
 
